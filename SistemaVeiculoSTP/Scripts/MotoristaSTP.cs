@@ -2,22 +2,42 @@ using System.Collections.Generic;
 using PolymindGames;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.InputSystem;
 
 /// <summary>
-/// Vai no objeto RAIZ do PREFAB do Player do STP (o que tem "FPS Player" e "Character Controller").
+/// Vai no objeto RAIZ do prefab STP_Player (o que tem "FPS Player" e "Character Controller").
 ///
-/// Ao entrar no carro: encerra a interação, desliga o motor de movimento, os inputs, a câmera
-/// e os colliders do jogador, esconde braços/arma, e liga a câmera do carro. O jogador
-/// (invisível) acompanha o assento. Ao sair: acha um lugar livre ao lado do carro e desfaz tudo.
+/// ENTRAR: o jogador olha para a porta do carro e usa o Interagir do próprio STP
+///         (quem chama é o VeiculoInteragivel, na porta).
+/// DIRIGINDO: desliga o movimento, os inputs, a câmera e os colliders do personagem, esconde
+///         braços e arma, liga a câmera do carro e guia o carro com as AÇÕES DO INPUT DO STP
+///         escolhidas em "Controles do carro". Nenhum input novo é criado.
+/// SAIR: a ação "Sair" (pode ser o próprio Interagir do STP) ou o botão Sair do CanvasDoCarro.
 ///
-/// O jogador NÃO é desativado inteiro: fome, sede, vida etc. do STP continuam rodando.
+/// A vida, a fome, a sede etc. do STP continuam rodando enquanto dirige.
 /// </summary>
 [DisallowMultipleComponent]
 public class MotoristaSTP : MonoBehaviour
 {
-    [Header("Componentes desligados enquanto dirige")]
+    [Header("Controles do carro (ações do input do STP)")]
+    [Tooltip("Virar. Uma ação de eixo, ou a ação de andar do STP (Vector2): usa esquerda/direita.")]
+    [SerializeField] private InputActionReference direcao;
+    [Tooltip("Acelerar. Uma ação de botão/eixo, ou a ação de andar do STP (Vector2): usa o 'para frente'.")]
+    [SerializeField] private InputActionReference acelerar;
+    [Tooltip("Frear (segurar com o carro parado = ré). Uma ação de botão/eixo, ou a ação de andar do STP (Vector2): usa o 'para trás'.")]
+    [SerializeField] private InputActionReference frear;
+    [Tooltip("Freio de mão. Uma ação de botão (ex.: a de pular do STP).")]
+    [SerializeField] private InputActionReference freioDeMao;
+    [Tooltip("Sair do carro. Pode ser a ação de interagir do STP, a mesma usada para entrar.")]
+    [SerializeField] private InputActionReference sair;
+    [Tooltip("Desvirar o carro capotado (opcional).")]
+    [SerializeField] private InputActionReference desvirar;
+    [Tooltip("Tempo (s) depois de entrar ou sair em que entrar e sair ficam bloqueados, para o mesmo toque não fazer as duas coisas.")]
+    [SerializeField, Min(0f)] private float atrasoEntreEntrarESair = 0.5f;
+
+    [Header("O que é desligado no personagem enquanto dirige")]
     [Tooltip("Na primeira vez que o jogador entra num carro, procura no Player o motor de movimento, a câmera e o AudioListener, " +
-             "e na cena os inputs do STP (inclusive os da UI do Player). A lista do que foi achado sai no Console.")]
+             "e na cena os scripts de input do STP. A lista do que foi achado sai no Console.")]
     [SerializeField] private bool procurarAutomaticamente = true;
 
     [Tooltip("Nomes exatos de classe procurados no Player e nos filhos.")]
@@ -26,22 +46,15 @@ public class MotoristaSTP : MonoBehaviour
     [Tooltip("Também procura todo script do STP (namespace PolymindGames) cujo nome termina em \"Input\".")]
     [SerializeField] private bool incluirInputsDoSTP = true;
 
-    [Tooltip("O que a busca automática achar com algum destes trechos no nome continua ligado enquanto dirige " +
-             "(ex.: \"Inventory\" para poder abrir o inventário dentro do carro).")]
+    [Tooltip("O que a busca automática achar com algum destes trechos no nome continua ligado enquanto dirige.")]
     [SerializeField] private string[] manterLigadosSeONomeTiver = { "Pause" };
 
     [Tooltip("Componentes a mais para desligar (opcional). Somados aos achados pela busca automática. " +
              "O InteractionHandler não precisa estar aqui: ele é tratado à parte.")]
     [SerializeField] private List<Behaviour> componentesDesligadosAoDirigir = new List<Behaviour>();
 
-    [Header("Modelo")]
     [Tooltip("Esconde os Renderers do Player (braços, arma na mão) enquanto dirige, para não aparecerem dentro do carro.")]
     [SerializeField] private bool esconderModeloDoJogador = true;
-
-    [Header("Objetos (dentro do Player)")]
-    [Tooltip("Coisas do próprio Player que devem sumir ao dirigir. O HUD da tela vai no HUDDoVeiculo.")]
-    [SerializeField] private GameObject[] objetosDesligadosAoDirigir;
-    [SerializeField] private GameObject[] objetosLigadosAoDirigir;
 
     [Header("SCC (se ficarem vazios, são achados na cena)")]
     [SerializeField] private SCC_Camera cameraDoCarro;
@@ -55,29 +68,35 @@ public class MotoristaSTP : MonoBehaviour
     [Header("Eventos")]
     public UnityEvent aoEntrarNoVeiculo;
     public UnityEvent aoSairDoVeiculo;
-    [Tooltip("Recebe o motivo (ex.: \"Diminua a velocidade para sair\"). Use para mostrar um aviso na tela.")]
+    [Tooltip("Recebe o motivo (ex.: \"Diminua a velocidade para sair.\").")]
     public UnityEvent<string> aoRecusarSaida;
 
-    // Eventos estáticos: para objetos que não conseguem referenciar o Player, porque o STP
-    // cria o Player e a UI em tempo de execução (STP_Player(Clone), STP_UI_Player(Clone)).
+    // Eventos estáticos: o CanvasDoCarro usa estes, porque o STP cria o Player em tempo de
+    // execução e o canvas não consegue referenciá-lo no Inspector.
     public static event System.Action<MotoristaSTP> AoEntrarEmVeiculo;
     public static event System.Action<MotoristaSTP> AoSairDeVeiculo;
     public static event System.Action<MotoristaSTP, string> AoRecusarSaidaDeVeiculo;
 
     public VeiculoSCC VeiculoAtual { get; private set; }
     public bool EstaDirigindo => VeiculoAtual != null;
+    public bool PodeEntrar => !EstaDirigindo && PassouOAtraso;
+
+    private bool PassouOAtraso => Time.time - horaDaUltimaTroca >= atrasoEntreEntrarESair;
+
+    private enum Eixo { Lados, Frente, Tras }
 
     private CharacterController controlador;
     private InteractionHandler manipuladorDeInteracao;
     private bool interacaoEstavaLigada;
     private bool listaMontada;
+    private float horaDaUltimaTroca = float.NegativeInfinity;
 
+    private readonly SCC_Inputs comandos = new SCC_Inputs();
+    private readonly List<InputAction> acoesLigadasPorMim = new List<InputAction>();
     private readonly List<Behaviour> componentesParaDesligar = new List<Behaviour>();
     private readonly List<Behaviour> componentesQueEstavamLigados = new List<Behaviour>();
     private readonly List<Collider> collidersDesligados = new List<Collider>();
     private readonly List<Renderer> renderersEscondidos = new List<Renderer>();
-    private readonly List<Canvas> canvasesTrocados = new List<Canvas>();
-    private readonly List<Camera> camerasOriginaisDosCanvases = new List<Camera>();
     private readonly List<Collider> bufferColliders = new List<Collider>();
     private readonly List<Renderer> bufferRenderers = new List<Renderer>();
 
@@ -93,9 +112,12 @@ public class MotoristaSTP : MonoBehaviour
         if (cameraDoCarro != null && cameraDoCarro.GetComponent<AudioListener>() == null)
             cameraDoCarro.gameObject.AddComponent<AudioListener>();
 
-        // Estado inicial: a pé.
-        DefinirAtivos(objetosLigadosAoDirigir, false);
-        DefinirObjetosDoSCC(false);
+        DefinirObjetosDoSCC(false); // a pé
+    }
+
+    private void Update()
+    {
+        if (EstaDirigindo) LerControlesDoCarro();
     }
 
     private void LateUpdate()
@@ -105,28 +127,46 @@ public class MotoristaSTP : MonoBehaviour
 
     // ---------------------------------------------------------------- entrar
 
+    /// <summary>Chamado pelo VeiculoInteragivel quando o jogador interage com a porta.</summary>
     public bool EntrarNoVeiculo(VeiculoSCC veiculo)
     {
-        if (veiculo == null || EstaDirigindo || veiculo.EstaSendoDirigido) return false;
+        if (veiculo == null || !PodeEntrar || veiculo.EstaSendoDirigido) return false;
 
-        // Na primeira vez (a UI do Player já existe), monta a lista do que desligar.
+        // Na primeira vez (a UI do STP já existe), monta a lista do que desligar.
         if (!listaMontada) MontarLista(true);
 
         VeiculoAtual = veiculo;
-        DesligarModoAPe();
+        horaDaUltimaTroca = Time.time;
+
+        DesligarModoAPe();          // primeiro desliga os inputs do STP...
+        LigarControlesDoCarro();    // ...depois liga as ações que o carro usa
 
         AdaptadorSCC.DefinirAlvoDaCamera(cameraDoCarro, veiculo.transform);
         AdaptadorSCC.DefinirCarroDoPainel(painelDoCarro, veiculo.Drivetrain);
-        DefinirAtivos(objetosDesligadosAoDirigir, false);
-        DefinirAtivos(objetosLigadosAoDirigir, true);
         DefinirObjetosDoSCC(true);
-        TrocarCameraDosCanvases();
 
         veiculo.AssumirControle(this);
         SeguirAssento();
         aoEntrarNoVeiculo?.Invoke();
         AoEntrarEmVeiculo?.Invoke(this);
         return true;
+    }
+
+    // ---------------------------------------------------------------- dirigir
+
+    private void LerControlesDoCarro()
+    {
+        VeiculoSCC veiculo = VeiculoAtual;
+
+        // Freio segurado com o carro quase parado (até 5 km/h) vira ré: isso já é do SCC_Drivetrain.
+        comandos.steerInput = Mathf.Clamp(LerEixo(direcao, Eixo.Lados), -1f, 1f);
+        comandos.throttleInput = Mathf.Clamp01(LerEixo(acelerar, Eixo.Frente));
+        comandos.brakeInput = Mathf.Clamp01(LerEixo(frear, Eixo.Tras));
+        comandos.handbrakeInput = EstaApertado(freioDeMao) ? 1f : 0f;
+        veiculo.ReceberComandos(comandos);
+
+        if (FoiApertado(desvirar)) veiculo.Desvirar();
+        if (FoiApertado(sair)) SairDoVeiculo();
     }
 
     // ---------------------------------------------------------------- sair
@@ -140,6 +180,7 @@ public class MotoristaSTP : MonoBehaviour
     public bool TentarSairDoVeiculo(bool forcar)
     {
         if (!EstaDirigindo) return false;
+        if (!forcar && !PassouOAtraso) return false;
         VeiculoSCC veiculo = VeiculoAtual;
 
         if (!forcar && veiculo.VelocidadeKmh > velocidadeMaximaParaSairKmh)
@@ -162,6 +203,7 @@ public class MotoristaSTP : MonoBehaviour
         }
 
         VeiculoAtual = null;
+        horaDaUltimaTroca = Time.time;
         veiculo.Estacionar();
 
         // Põe a base da cápsula do CharacterController um pouco acima do chão,
@@ -172,18 +214,94 @@ public class MotoristaSTP : MonoBehaviour
         transform.SetPositionAndRotation(pe + Vector3.up * (0.05f - baseDoCorpo), rotacao);
         Physics.SyncTransforms();
 
-        RestaurarCameraDosCanvases();
         DefinirObjetosDoSCC(false);
-        DefinirAtivos(objetosLigadosAoDirigir, false);
-        DefinirAtivos(objetosDesligadosAoDirigir, true);
-        LigarModoAPe(); // por último: o CharacterController volta já na posição nova
+        DesligarControlesDoCarro(); // primeiro devolve as ações como estavam...
+        LigarModoAPe();             // ...depois religa os inputs do STP (e o CharacterController, já na posição nova)
 
         aoSairDoVeiculo?.Invoke();
         AoSairDeVeiculo?.Invoke(this);
         return true;
     }
 
-    // ---------------------------------------------------------------- liga/desliga
+    // ---------------------------------------------------------------- ações do input do STP
+
+    /// <summary>
+    /// Os scripts de input do STP podem desligar as próprias ações quando são desligados.
+    /// Aqui ligamos as ações que o carro usa e guardamos quais estavam desligadas, para
+    /// devolvê-las do mesmo jeito ao sair.
+    /// </summary>
+    private void LigarControlesDoCarro()
+    {
+        acoesLigadasPorMim.Clear();
+        LigarSePrecisar(direcao);
+        LigarSePrecisar(acelerar);
+        LigarSePrecisar(frear);
+        LigarSePrecisar(freioDeMao);
+        LigarSePrecisar(sair);
+        LigarSePrecisar(desvirar);
+    }
+
+    private void LigarSePrecisar(InputActionReference referencia)
+    {
+        InputAction acao = Acao(referencia);
+        if (acao == null || acao.enabled) return;
+        acao.Enable();
+        acoesLigadasPorMim.Add(acao);
+    }
+
+    private void DesligarControlesDoCarro()
+    {
+        foreach (InputAction acao in acoesLigadasPorMim) if (acao != null) acao.Disable();
+        acoesLigadasPorMim.Clear();
+    }
+
+    private static InputAction Acao(InputActionReference referencia) => referencia != null ? referencia.action : null;
+
+    private static float LerEixo(InputActionReference referencia, Eixo eixo)
+    {
+        InputAction acao = Acao(referencia);
+        if (acao == null || !acao.enabled) return 0f;
+
+        if (EhVetor2(acao))
+        {
+            Vector2 valor = acao.ReadValue<Vector2>();
+            switch (eixo)
+            {
+                case Eixo.Lados: return valor.x;
+                case Eixo.Frente: return Mathf.Max(0f, valor.y);
+                default: return Mathf.Max(0f, -valor.y);
+            }
+        }
+        return acao.ReadValue<float>();
+    }
+
+    private static bool EhVetor2(InputAction acao)
+    {
+        switch (acao.expectedControlType)
+        {
+            case "Vector2":
+            case "Stick":
+            case "Dpad":
+            case "Delta":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool EstaApertado(InputActionReference referencia)
+    {
+        InputAction acao = Acao(referencia);
+        return acao != null && acao.enabled && acao.IsPressed();
+    }
+
+    private static bool FoiApertado(InputActionReference referencia)
+    {
+        InputAction acao = Acao(referencia);
+        return acao != null && acao.enabled && acao.WasPressedThisFrame();
+    }
+
+    // ---------------------------------------------------------------- liga/desliga o personagem
 
     private void DesligarModoAPe()
     {
@@ -243,40 +361,11 @@ public class MotoristaSTP : MonoBehaviour
             manipuladorDeInteracao.InteractionEnabled = true;
     }
 
-    /// <summary>
-    /// Canvas em "Screen Space - Camera" usando a câmera do Player some quando ela é desligada.
-    /// Enquanto dirige, eles passam a usar a câmera do carro.
-    /// </summary>
-    private void TrocarCameraDosCanvases()
-    {
-        canvasesTrocados.Clear();
-        camerasOriginaisDosCanvases.Clear();
-        Camera cameraNova = cameraDoCarro != null ? cameraDoCarro.GetComponent<Camera>() : null;
-        if (cameraNova == null) return;
-
-        foreach (Canvas canvas in AcharTodosNaCena<Canvas>())
-        {
-            if (canvas.renderMode != RenderMode.ScreenSpaceCamera || canvas.worldCamera == null) continue;
-            if (!componentesQueEstavamLigados.Contains(canvas.worldCamera)) continue;
-            canvasesTrocados.Add(canvas);
-            camerasOriginaisDosCanvases.Add(canvas.worldCamera);
-            canvas.worldCamera = cameraNova;
-        }
-    }
-
-    private void RestaurarCameraDosCanvases()
-    {
-        for (int i = 0; i < canvasesTrocados.Count; i++)
-            if (canvasesTrocados[i] != null) canvasesTrocados[i].worldCamera = camerasOriginaisDosCanvases[i];
-        canvasesTrocados.Clear();
-        camerasOriginaisDosCanvases.Clear();
-    }
-
     // ---------------------------------------------------------------- lista automática
 
     /// <summary>
     /// Mostra no Console o que vai ser desligado. Funciona melhor no Play, com o Player e a
-    /// UI do Player já criados (fora do Play, os inputs da UI não aparecem).
+    /// UI do STP já criados (fora do Play, os inputs da UI não aparecem).
     /// </summary>
     [ContextMenu("Mostrar no Console o que será desligado")]
     private void MostrarLista() => MontarLista(false);
@@ -365,12 +454,6 @@ public class MotoristaSTP : MonoBehaviour
         // Câmera e painel do SCC ficam desligados a pé (sem carro-alvo eles não têm o que mostrar).
         if (cameraDoCarro != null) cameraDoCarro.gameObject.SetActive(ativo);
         if (painelDoCarro != null) painelDoCarro.gameObject.SetActive(ativo);
-    }
-
-    private static void DefinirAtivos(GameObject[] objetos, bool ativo)
-    {
-        if (objetos == null) return;
-        foreach (GameObject objeto in objetos) if (objeto != null) objeto.SetActive(ativo);
     }
 
     // O Unity 6.6 marcou FindFirstObjectByType e os FindObjectsByType com FindObjectsSortMode

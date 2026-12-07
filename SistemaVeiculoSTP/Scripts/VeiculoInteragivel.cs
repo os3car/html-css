@@ -60,6 +60,9 @@ public class VeiculoInteragivel : MonoBehaviour
             return;
         }
 
+        // Logo depois de sair (o mesmo toque em Interagir), não entra de novo.
+        if (!motorista.PodeEntrar) return;
+
         // Tira o contorno (MaterialEffect) e o texto "Dirigir" da tela antes de entrar,
         // porque o InteractionHandler vai ser desligado e não vai fazer isso sozinho.
         Interagivel.OnHoverEnd(personagem);

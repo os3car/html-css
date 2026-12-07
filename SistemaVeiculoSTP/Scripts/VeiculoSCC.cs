@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// Vai no objeto raiz do carro (o mesmo do SCC_Drivetrain e do Rigidbody).
-/// Guarda quem está dirigindo, recebe os comandos do InputDoVeiculo (que fica no Player),
+/// Guarda quem está dirigindo, recebe os comandos do MotoristaSTP (que fica no Player),
 /// acha um lugar livre para o jogador sair e, para economizar CPU no celular, "congela" carros parados.
 /// </summary>
 [DisallowMultipleComponent]
@@ -18,8 +18,7 @@ public class VeiculoSCC : MonoBehaviour
     [Header("Motorista")]
     [Tooltip("Ponto onde o jogador fica enquanto dirige. Ele fica invisível, mas a posição acompanha o carro (inimigos, salvamento etc.).")]
     [SerializeField] private Transform assentoMotorista;
-    [Tooltip("Pontos ao lado das portas. Servem para sair (testados em ordem; se todos estiverem bloqueados, testa esquerda, direita, trás e frente) " +
-             "e para entrar (o botão Entrar aparece perto de qualquer um deles).")]
+    [Tooltip("Pontos ao lado das portas, testados em ordem, para o jogador sair. Se todos estiverem bloqueados, testa esquerda, direita, trás e frente.")]
     [SerializeField] private Transform[] pontosDeSaida;
 
     [Header("Ao estacionar (quando o jogador sai)")]
@@ -35,10 +34,6 @@ public class VeiculoSCC : MonoBehaviour
     [Header("Desvirar")]
     [SerializeField] private float velocidadeMaximaParaDesvirarKmh = 10f;
     [SerializeField] private float alturaAoDesvirar = 1.5f;
-
-    /// <summary>Todos os carros ativos na cena (o InputDoVeiculo procura o mais perto aqui, sem física).</summary>
-    public static IReadOnlyList<VeiculoSCC> Todos => todos;
-    private static readonly List<VeiculoSCC> todos = new List<VeiculoSCC>();
 
     public MotoristaSTP Motorista { get; private set; }
     public bool EstaSendoDirigido => Motorista != null;
@@ -95,11 +90,6 @@ public class VeiculoSCC : MonoBehaviour
         AdaptadorSCC.Estacionar(processadorDeEntrada, puxarFreioDeMaoAoSair ? 1f : 0f);
     }
 
-    private void OnEnable()
-    {
-        if (!todos.Contains(this)) todos.Add(this);
-    }
-
     private IEnumerator Start()
     {
         // Espera 1 frame para o SCC_Audio criar os AudioSources dele antes de mutar.
@@ -120,16 +110,10 @@ public class VeiculoSCC : MonoBehaviour
 
     // Zera o estático mesmo com "Enter Play Mode Options" (sem recarregar o domínio).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ReiniciarEstaticos()
-    {
-        aplicacaoFechando = false;
-        todos.Clear();
-    }
+    private static void ReiniciarEstaticos() => aplicacaoFechando = false;
 
     private void OnDisable()
     {
-        todos.Remove(this);
-
         // Se o carro for desligado/destruído com alguém dentro, tira o jogador.
         if (Motorista != null && !aplicacaoFechando && gameObject.scene.isLoaded)
             Motorista.SairDoVeiculoForcado();
@@ -146,7 +130,7 @@ public class VeiculoSCC : MonoBehaviour
         DefinirInteracaoHabilitada(false);
     }
 
-    /// <summary>Chamado pelo InputDoVeiculo a cada frame enquanto alguém dirige este carro.</summary>
+    /// <summary>Chamado pelo MotoristaSTP a cada frame enquanto alguém dirige este carro.</summary>
     public void ReceberComandos(SCC_Inputs comandos)
     {
         if (EstaSendoDirigido) AdaptadorSCC.EnviarComandos(processadorDeEntrada, comandos);
@@ -187,19 +171,6 @@ public class VeiculoSCC : MonoBehaviour
 
         pe = transform.position;
         return false;
-    }
-
-    /// <summary>Distância (m) até a porta mais perto (os pontos de saída). Sem pontos, usa o centro do carro.</summary>
-    public float DistanciaAteAPorta(Vector3 posicao)
-    {
-        float menor = float.MaxValue;
-        if (pontosDeSaida != null)
-        {
-            foreach (Transform ponto in pontosDeSaida)
-                if (ponto != null) menor = Mathf.Min(menor, (ponto.position - posicao).sqrMagnitude);
-        }
-        if (menor == float.MaxValue) menor = (transform.position - posicao).sqrMagnitude;
-        return Mathf.Sqrt(menor);
     }
 
     /// <summary>Coloca o carro de pé se ele estiver capotado e quase parado.</summary>
