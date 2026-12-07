@@ -5,7 +5,7 @@ O jogador olha para a porta do carro e usa o **Interagir do próprio STP** para 
 O carro tem o **seu próprio mapa de controles, `Carro`**, criado dentro do input do STP (`FPS_InputActions`), ao lado dos mapas `Gameplay`, `UI` e `Inventory`.
 
 - **Ao entrar:** o mapa `Gameplay` (o do personagem a pé) desliga e o mapa `Carro` liga. A UI do STP some e aparece o **Canvas do carro**, com os botões dele.
-- **Ao sair:** tudo volta como estava.
+- **Ao sair:** tudo volta como estava. O `MotoristaSTP` confere se o input do STP ficou igual a antes de entrar e avisa no Console se outro script mudou alguma coisa.
 
 O joystick de andar do STP nunca mexe no carro, e os botões do carro nunca mexem no personagem. A vida, a fome e a sede do STP continuam rodando enquanto ele dirige.
 
@@ -14,7 +14,7 @@ O joystick de andar do STP nunca mexe no carro, e os botões do carro nunca mexe
 | Script | Onde vai | O que faz |
 |---|---|---|
 | `MotoristaSTP` | Raiz do **prefab** `STP_Player` | Entra e sai do carro, desliga o personagem do STP, troca o mapa `Gameplay` pelo mapa `Carro` e guia o carro com as ações do `Carro` |
-| `CanvasDoCarro` | Raiz do **Canvas novo do carro** | A pé fica oculto. Ao entrar, oculta o canvas do player e se mostra; ao sair, faz o contrário |
+| `CanvasDoCarro` | Raiz do **Canvas novo do carro** | A pé fica oculto. Ao entrar, se mostra e oculta o canvas do player; ao sair, faz o contrário |
 | `VeiculoSCC` | Raiz de cada carro (com `SCC_Drivetrain` e `Rigidbody`) | Quem dirige, freio de mão ao estacionar, desvirar, modo economia |
 | `VeiculoInteragivel` | Filho `Porta` do carro, junto do `Interactable` do STP | Quando o jogador interage com a porta, põe ele no carro |
 | `AdaptadorSCC` | Não vai em objeto | Único arquivo que mexe no código do SCC |
@@ -25,6 +25,7 @@ Coloque os 5 arquivos **juntos na mesma pasta** dentro de `Assets/`, fora das pa
 > - Apague do projeto os arquivos `InputDoVeiculo.cs`, `HUDDoVeiculo.cs`, `ControlesDoVeiculo.cs` e `ControlesDoVeiculo.inputactions`. Eles não existem mais.
 > - Se algum componente ficar como *Missing Script* num prefab, remova o componente.
 > - Se você já tinha posto ações do `Gameplay` (Move, Jump, Interact) nos campos do `MotoristaSTP`, troque-as pelas do mapa `Carro` (seção 3).
+> - A opção `Incluir Inputs Do STP` do `MotoristaSTP` virou **Desligar Scripts De Input Do STP** e agora vem desmarcada (seção 3, item 5).
 
 ## 1. O carro (faça uma vez e salve como prefab)
 
@@ -71,7 +72,9 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
    - clique no **⊙** ao lado do campo e digite `Carro/` na busca (as ações aparecem como `Carro/Direcao`, `Carro/Acelerar`...);
    - ou, na janela Project, clique na setinha do `FPS_InputActions` e arraste a ação para o campo.
 3. **Mapas Desligados Ao Dirigir** já vem com `Gameplay`. **Não coloque o `UI`** aí: os botões da tela dependem dele.
-4. O resto vem pronto. Na primeira vez que você entra num carro, ele acha e desliga o `CharacterControllerMotor`, a câmera, o `AudioListener` e os scripts de input do STP. O Console mostra a lista: `[MotoristaSTP] N componente(s) desligados ao dirigir: ...`.
+4. O resto vem pronto. Na primeira vez que você entra num carro, ele acha e desliga o `CharacterControllerMotor`, a câmera e o `AudioListener` do Player. O Console mostra a lista: `[MotoristaSTP] N componente(s) desligados ao dirigir: ...`.
+5. **Desligar Scripts De Input Do STP:** deixe **desmarcado**. Os scripts de input do STP (`FPSMovementInput`, `FPSInteractionInput`...) não precisam ser desligados: com o mapa `Gameplay` desligado, eles não recebem nada. Desligar e religar esses scripts ao sair pode atrapalhar o HUD de andar.
+6. **Travar Cursor De Novo Ao Sair:** deixe **desmarcado** (jogo de celular). Marcado, o cursor do mouse volta a ficar travado ao sair do carro, se estava travado antes. Isso é só para jogo de PC: no editor, o cursor travado não deixa o mouse tocar nos botões do HUD.
 
 ## 4. O Canvas do carro
 
@@ -111,6 +114,8 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
 - o EventSystem, se estiver dentro da UI do STP, continua funcionando para o canvas do carro;
 - o analógico de andar é solto, caso o jogador ainda esteja com o dedo nele na hora de entrar.
 
+**A ordem da troca.** Ele sempre mostra o canvas novo **antes** de ocultar o antigo. Os botões da tela do HUD a pé e os do carro apertam o mesmo **Gamepad virtual**. O Input System apaga esse Gamepad quando o último botão que usa ele é desligado e cria outro quando um botão liga. Nessa ordem, ele nunca fica sem botões, então o mesmo Gamepad virtual serve o jogo inteiro. Um Gamepad recriado pode deixar o HUD de andar sem resposta, por exemplo se algum script limitou o input do STP ao Gamepad antigo.
+
 ## 5. Cena
 
 - `Tools > BCG > SCC > Add SCC Camera To Scene`. Se ela não tiver AudioListener, o `MotoristaSTP` coloca um.
@@ -129,11 +134,15 @@ Olhe para a porta e use a tecla de interagir do STP para entrar.
 
 Essas teclas só funcionam se você criou os bindings de teclado no mapa `Carro` (passo 5 da seção 2).
 
-Os botões do Canvas do carro também funcionam clicando com o mouse: enquanto você dirige, o `MotoristaSTP` destrava o cursor (opção **Liberar Cursor Ao Dirigir**) e, ao sair, devolve como estava.
+Os botões do Canvas do carro também funcionam clicando com o mouse: enquanto você dirige, o `MotoristaSTP` destrava o cursor (opção **Liberar Cursor Ao Dirigir**). Ao sair, o cursor continua livre, para o mouse tocar no HUD a pé. No celular, isso não muda nada.
 
-**Painel de diagnóstico.** Enquanto você dirige, aparece no canto da tela um quadro com cada ação do mapa `Carro`. Ele só aparece no editor e em Development Build; para tirar, desmarque **Mostrar Diagnostico** no `MotoristaSTP`.
+**Painel de diagnóstico.** Aparece um quadro no canto da tela, em dois momentos:
+- **enquanto você dirige:** cada ação do mapa `Carro` (primeira tabela);
+- **a pé:** nos primeiros 20 s do jogo e nos 20 s depois de sair do carro, ele mostra o caminho do toque até o personagem andar (segunda tabela). Arraste o analógico de andar nesses 20 s. Nos primeiros 20 s do jogo dá para ver como fica quando o HUD funciona e comparar com o que aparece depois de sair do carro.
 
-| O painel mostra | O que quer dizer |
+Ele só aparece no editor e em Development Build. Para tirar, desmarque **Mostrar Diagnostico** no `MotoristaSTP`.
+
+| O painel do carro mostra | O que quer dizer |
 |---|---|
 | `ligada` e o valor muda quando você aperta | A ação funciona. Se o carro não anda, o problema é no carro (SCC) |
 | `ligada`, mas o valor fica em `0.00` | O toque ou a tecla não chega na ação: confira o Control Path do botão e os bindings |
@@ -142,12 +151,30 @@ Os botões do Canvas do carro também funcionam clicando com o mouse: enquanto v
 | `timeScale: 0` | O jogo está pausado: o carro não anda |
 | `Saída recusada: ...` | O motivo de não ter saído (velocidade alta ou sem espaço do lado do carro) |
 
+| O painel a pé mostra | O que quer dizer |
+|---|---|
+| `Cursor: Locked` | O cursor está travado: no editor, o mouse não toca nos botões do HUD. Aperte **Esc** para soltar |
+| `EventSystem: NENHUM` | Nenhum EventSystem ligado: nenhum botão da tela recebe o toque |
+| `Toque em (x, y): <nome>` | O objeto da UI que recebe o toque agora. Arrastando o analógico, deve aparecer o nome dele (ou `DynamicOriginClickable`, que é do próprio On-Screen Stick). Se aparecer outro nome, esse objeto está por cima do analógico. Se aparecer `nenhum objeto da UI`, o toque não chega no HUD |
+| `Mapas (ações ligadas): ... Gameplay 25/25 ...` | Quantas ações de cada mapa estão ligadas. A pé, o `Gameplay` tem que estar ligado |
+| `... só aceita: ...` | Algum script limitou o input do STP a alguns dispositivos. Se o Gamepad dos botões da tela não estiver na lista, só o teclado funciona |
+| `Botões da tela a pé: N ligados, DESLIGADOS: ...` | Esses botões da tela ficaram desligados e não respondem |
+| `<botão> mexendo: /Gamepad/leftStick = (x, y) > Gameplay/Move` | Este trecho funciona: o botão mexe no Gamepad virtual e a ação do STP recebe |
+| `... > NENHUMA ação ligada recebe` | O botão mexe no Gamepad virtual, mas nenhuma ação ligada usa esse caminho |
+| `(controle virtual REMOVIDO)` | O botão está preso a um Gamepad virtual que não existe mais |
+| `Ação Gameplay/Move = (x, y)` | A ação do STP está recebendo. Se mesmo assim o personagem não anda, o problema está depois do input (motor do STP ou CharacterController) |
+
 ## O que conferir
 
 - **O carro não anda:** olhe o painel de diagnóstico (seção "Testar no editor"). Depois:
   - confira se os campos de **Controles do carro** do `MotoristaSTP` têm as ações do mapa `Carro`;
   - confira se o Control Path de cada botão da tela é igual ao caminho da ação no `Carro`;
   - confira se o Console mostra `[CanvasDoCarro] Canvas do carro na tela` ao entrar. Se não mostrar, falta o `CanvasDoCarro` na raiz do Canvas do carro.
+- **O HUD de andar trava depois de sair do carro:**
+  - No Console, ao sair, devem aparecer `[CanvasDoCarro] UI do player de volta (...)` e, 1 s depois, `[MotoristaSTP] 1 s depois de sair: o input do STP está como antes de entrar`. No lugar desta última, um aviso amarelo diz o que outro script mudou (ações desligadas ou cursor travado).
+  - Logo depois de sair, arraste o analógico e olhe o painel a pé. Compare com a tabela do painel a pé: a primeira linha que aparecer igual no seu painel diz em que trecho o toque para.
+  - Se o painel mostrar `Cursor: Locked`, aperte **Esc** e teste de novo.
+  - Confira se **Desligar Scripts De Input Do STP** e **Travar Cursor De Novo Ao Sair** estão desmarcados no `MotoristaSTP` do prefab.
 - **Aviso `Não achei o mapa "Gameplay"`:** o mapa do personagem a pé tem outro nome no seu input. Troque o nome em `Mapas Desligados Ao Dirigir`.
 - **Aviso `"Gameplay/..." é do mapa Gameplay`:** um campo do `MotoristaSTP` está com uma ação do personagem. Troque pela ação do `Carro`.
 - **Um binding sumiu da lista na janela do input:** no topo da janela, escolha **All Control Schemes**.

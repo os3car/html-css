@@ -16,6 +16,12 @@ using UnityEngine.InputSystem.OnScreen;
 /// e o EventSystem, que pode estar dentro da UI do STP, continua funcionando para este canvas.
 /// Desligar os OnScreenStick/OnScreenButton também solta o analógico de andar, caso o
 /// jogador ainda esteja com o dedo nele na hora de entrar.
+///
+/// A troca sempre MOSTRA o canvas novo antes de OCULTAR o antigo. Os botões da tela dos dois
+/// canvas apertam o mesmo controle virtual (o "Gamepad" da tela). O Input System apaga esse
+/// controle quando o último botão que usa ele é desligado e cria outro quando um botão liga.
+/// Trocando nessa ordem, ele nunca fica sem botões: o mesmo controle virtual serve o jogo
+/// inteiro, e o que estava ligado nele (as ações do STP, scripts do HUD) continua ligado.
 /// </summary>
 [DisallowMultipleComponent]
 public class CanvasDoCarro : MonoBehaviour
@@ -62,12 +68,14 @@ public class CanvasDoCarro : MonoBehaviour
     {
         motoristaAtual = motorista;
 
+        // Primeiro mostra este canvas, depois oculta o do player (veja o resumo no topo).
+        int mostrados = desligadosNoCarro.Count;
+        Mostrar(desligadosNoCarro);
+
         // Sem Clear: o que já está oculto fica guardado, e só o que ainda está ligado entra na lista.
         foreach (GameObject ui in AcharUIsDoPlayer())
             Ocultar(ui, desligadosNoPlayer, pularEsteCanvas: true);
 
-        int mostrados = desligadosNoCarro.Count;
-        Mostrar(desligadosNoCarro);
         Debug.Log($"[CanvasDoCarro] Canvas do carro na tela ({mostrados} componente(s) ligados). " +
                   $"Componentes da UI do player ocultos: {desligadosNoPlayer.Count}.", this);
     }
@@ -75,8 +83,14 @@ public class CanvasDoCarro : MonoBehaviour
     private void Saiu(MotoristaSTP motorista)
     {
         motoristaAtual = null;
-        Ocultar(gameObject, desligadosNoCarro, pularEsteCanvas: false);
+
+        // Primeiro volta a UI do player, depois oculta este canvas (veja o resumo no topo).
+        int devolvidos = desligadosNoPlayer.Count;
         Mostrar(desligadosNoPlayer);
+        Ocultar(gameObject, desligadosNoCarro, pularEsteCanvas: false);
+
+        Debug.Log($"[CanvasDoCarro] UI do player de volta ({devolvidos} componente(s) religados). " +
+                  $"Canvas do carro oculto ({desligadosNoCarro.Count} componente(s) desligados).", this);
     }
 
     private void SaidaRecusada(MotoristaSTP motorista, string motivo) => aoRecusarSaida?.Invoke(motivo);
