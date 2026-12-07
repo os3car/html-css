@@ -4,8 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// Vai no objeto raiz do carro (o mesmo do SCC_Drivetrain e do Rigidbody).
-/// Guarda quem está dirigindo, liga/desliga o controle do carro, acha um lugar livre
-/// para o jogador sair e, para economizar CPU no celular, "congela" carros parados.
+/// Guarda quem está dirigindo, recebe os comandos do InputDoVeiculo (que fica no Player),
+/// acha um lugar livre para o jogador sair e, para economizar CPU no celular, "congela" carros parados.
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Rigidbody))]
@@ -14,12 +14,12 @@ public class VeiculoSCC : MonoBehaviour
     [Header("Referências (se ficarem vazias, são achadas sozinhas)")]
     [SerializeField] private SCC_Drivetrain drivetrain;
     [SerializeField] private SCC_InputProcessor processadorDeEntrada;
-    [SerializeField] private ControlesDoVeiculo controles;
 
     [Header("Motorista")]
     [Tooltip("Ponto onde o jogador fica enquanto dirige. Ele fica invisível, mas a posição acompanha o carro (inimigos, salvamento etc.).")]
     [SerializeField] private Transform assentoMotorista;
-    [Tooltip("Pontos ao lado das portas, testados em ordem, para o jogador sair. Se todos estiverem bloqueados, testa esquerda, direita, trás e frente.")]
+    [Tooltip("Pontos ao lado das portas. Servem para sair (testados em ordem; se todos estiverem bloqueados, testa esquerda, direita, trás e frente) " +
+             "e para entrar (o botão Entrar aparece perto de qualquer um deles).")]
     [SerializeField] private Transform[] pontosDeSaida;
 
     [Header("Ao estacionar (quando o jogador sai)")]
@@ -35,6 +35,10 @@ public class VeiculoSCC : MonoBehaviour
     [Header("Desvirar")]
     [SerializeField] private float velocidadeMaximaParaDesvirarKmh = 10f;
     [SerializeField] private float alturaAoDesvirar = 1.5f;
+
+    /// <summary>Todos os carros ativos na cena (o InputDoVeiculo procura o mais perto aqui, sem física).</summary>
+    public static IReadOnlyList<VeiculoSCC> Todos => todos;
+    private static readonly List<VeiculoSCC> todos = new List<VeiculoSCC>();
 
     public MotoristaSTP Motorista { get; private set; }
     public bool EstaSendoDirigido => Motorista != null;
@@ -77,7 +81,6 @@ public class VeiculoSCC : MonoBehaviour
         corpo = GetComponent<Rigidbody>();
         if (drivetrain == null) drivetrain = GetComponentInChildren<SCC_Drivetrain>(true);
         if (processadorDeEntrada == null) processadorDeEntrada = GetComponentInChildren<SCC_InputProcessor>(true);
-        if (controles == null) controles = GetComponent<ControlesDoVeiculo>();
         interagiveis = GetComponentsInChildren<VeiculoInteragivel>(true);
 
         foreach (Behaviour script in GetComponentsInChildren<Behaviour>(true))
@@ -90,7 +93,11 @@ public class VeiculoSCC : MonoBehaviour
         // Nenhum carro escuta o teclado/gamepad do SCC sozinho: só o carro em que o jogador entrar.
         // Sem isso, TODOS os carros do mapa andariam juntos quando você apertasse acelerar.
         AdaptadorSCC.Estacionar(processadorDeEntrada, puxarFreioDeMaoAoSair ? 1f : 0f);
-        if (controles != null) controles.enabled = false;
+    }
+
+    private void OnEnable()
+    {
+        if (!todos.Contains(this)) todos.Add(this);
     }
 
     private IEnumerator Start()
@@ -113,10 +120,16 @@ public class VeiculoSCC : MonoBehaviour
 
     // Zera o estático mesmo com "Enter Play Mode Options" (sem recarregar o domínio).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ReiniciarEstaticos() => aplicacaoFechando = false;
+    private static void ReiniciarEstaticos()
+    {
+        aplicacaoFechando = false;
+        todos.Clear();
+    }
 
     private void OnDisable()
     {
+        todos.Remove(this);
+
         // Se o carro for desligado/destruído com alguém dentro, tira o jogador.
         if (Motorista != null && !aplicacaoFechando && gameObject.scene.isLoaded)
             Motorista.SairDoVeiculoForcado();
@@ -131,13 +144,17 @@ public class VeiculoSCC : MonoBehaviour
         AdaptadorSCC.AssumirComandos(processadorDeEntrada);
         if (desligarSomAoSair) DefinirSom(true);
         DefinirInteracaoHabilitada(false);
-        if (controles != null) controles.enabled = true;
+    }
+
+    /// <summary>Chamado pelo InputDoVeiculo a cada frame enquanto alguém dirige este carro.</summary>
+    public void ReceberComandos(SCC_Inputs comandos)
+    {
+        if (EstaSendoDirigido) AdaptadorSCC.EnviarComandos(processadorDeEntrada, comandos);
     }
 
     public void Estacionar()
     {
         Motorista = null;
-        if (controles != null) controles.enabled = false;
         AdaptadorSCC.Estacionar(processadorDeEntrada, puxarFreioDeMaoAoSair ? 1f : 0f);
         if (desligarSomAoSair) DefinirSom(false);
         DefinirInteracaoHabilitada(true);
@@ -170,6 +187,19 @@ public class VeiculoSCC : MonoBehaviour
 
         pe = transform.position;
         return false;
+    }
+
+    /// <summary>Distância (m) até a porta mais perto (os pontos de saída). Sem pontos, usa o centro do carro.</summary>
+    public float DistanciaAteAPorta(Vector3 posicao)
+    {
+        float menor = float.MaxValue;
+        if (pontosDeSaida != null)
+        {
+            foreach (Transform ponto in pontosDeSaida)
+                if (ponto != null) menor = Mathf.Min(menor, (ponto.position - posicao).sqrMagnitude);
+        }
+        if (menor == float.MaxValue) menor = (transform.position - posicao).sqrMagnitude;
+        return Mathf.Sqrt(menor);
     }
 
     /// <summary>Coloca o carro de pé se ele estiver capotado e quase parado.</summary>

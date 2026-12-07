@@ -2,12 +2,14 @@ using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
-/// Vai num objeto da CENA que fica sempre ativo (ex.: a raiz do seu Canvas de HUD).
-/// Troca o HUD a pé pelo HUD do carro quando qualquer MotoristaSTP entra ou sai,
-/// sem precisar referenciar o Player (que o STP pode criar em tempo de execução).
+/// Vai na raiz do Canvas do HUD (pode ser dentro do prefab STP_UI_Player).
 ///
-/// Para um botão "Sair" feito com UI Button (em vez de OnScreenButton),
-/// ligue o OnClick dele em <see cref="BotaoSair"/>.
+/// - Troca o HUD a pé pelo HUD do carro quando o jogador entra ou sai.
+/// - Mostra o botão Entrar só quando há um carro livre perto.
+/// - Tem <see cref="BotaoEntrar"/> e <see cref="BotaoSair"/> para o OnClick de UI Buttons.
+///
+/// Não precisa referenciar o Player (que o STP cria em tempo de execução): usa os eventos
+/// estáticos do MotoristaSTP e do InputDoVeiculo.
 /// </summary>
 public class HUDDoVeiculo : MonoBehaviour
 {
@@ -15,6 +17,8 @@ public class HUDDoVeiculo : MonoBehaviour
     [SerializeField] private GameObject[] hudAPe;
     [Tooltip("Volante/setas, acelerar, frear, freio de mão, sair, desvirar.")]
     [SerializeField] private GameObject[] hudDoCarro;
+    [Tooltip("Botão Entrar. Só aparece a pé e com um carro livre perto.")]
+    [SerializeField] private GameObject botaoEntrar;
 
     [Header("Eventos")]
     public UnityEvent aoEntrar;
@@ -23,6 +27,7 @@ public class HUDDoVeiculo : MonoBehaviour
     public UnityEvent<string> aoRecusarSaida;
 
     private MotoristaSTP motoristaAtual;
+    private bool temVeiculoPerto;
 
     private void Awake() => Mostrar(dirigindo: false);
 
@@ -31,6 +36,13 @@ public class HUDDoVeiculo : MonoBehaviour
         MotoristaSTP.AoEntrarEmVeiculo += Entrou;
         MotoristaSTP.AoSairDeVeiculo += Saiu;
         MotoristaSTP.AoRecusarSaidaDeVeiculo += SaidaRecusada;
+        InputDoVeiculo.AoMudarVeiculoProximo += VeiculoProximoMudou;
+
+        // Se o HUD foi ligado depois, pega o estado atual.
+        InputDoVeiculo jogador = InputDoVeiculo.Atual;
+        temVeiculoPerto = jogador != null && jogador.VeiculoProximo != null;
+        if (jogador != null && jogador.Motorista.EstaDirigindo) motoristaAtual = jogador.Motorista;
+        Mostrar(dirigindo: motoristaAtual != null);
     }
 
     private void OnDisable()
@@ -38,11 +50,20 @@ public class HUDDoVeiculo : MonoBehaviour
         MotoristaSTP.AoEntrarEmVeiculo -= Entrou;
         MotoristaSTP.AoSairDeVeiculo -= Saiu;
         MotoristaSTP.AoRecusarSaidaDeVeiculo -= SaidaRecusada;
+        InputDoVeiculo.AoMudarVeiculoProximo -= VeiculoProximoMudou;
     }
 
+    /// <summary>Ligue no OnClick do UI Button "Entrar".</summary>
+    public void BotaoEntrar()
+    {
+        if (InputDoVeiculo.Atual != null) InputDoVeiculo.Atual.EntrarNoVeiculoProximo();
+    }
+
+    /// <summary>Ligue no OnClick do UI Button "Sair".</summary>
     public void BotaoSair()
     {
-        if (motoristaAtual != null) motoristaAtual.SairDoVeiculo();
+        if (InputDoVeiculo.Atual != null) InputDoVeiculo.Atual.SairDoVeiculo();
+        else if (motoristaAtual != null) motoristaAtual.SairDoVeiculo();
     }
 
     private void Entrou(MotoristaSTP motorista)
@@ -59,12 +80,19 @@ public class HUDDoVeiculo : MonoBehaviour
         aoSair?.Invoke();
     }
 
+    private void VeiculoProximoMudou(InputDoVeiculo jogador, VeiculoSCC veiculo)
+    {
+        temVeiculoPerto = veiculo != null;
+        if (botaoEntrar != null) botaoEntrar.SetActive(temVeiculoPerto && motoristaAtual == null);
+    }
+
     private void SaidaRecusada(MotoristaSTP motorista, string motivo) => aoRecusarSaida?.Invoke(motivo);
 
     private void Mostrar(bool dirigindo)
     {
         DefinirAtivos(hudAPe, !dirigindo);
         DefinirAtivos(hudDoCarro, dirigindo);
+        if (botaoEntrar != null) botaoEntrar.SetActive(!dirigindo && temVeiculoPerto);
     }
 
     private static void DefinirAtivos(GameObject[] objetos, bool ativo)
