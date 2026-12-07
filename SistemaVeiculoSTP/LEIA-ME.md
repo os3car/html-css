@@ -127,13 +127,27 @@ Olhe para a porta e use a tecla de interagir do STP para entrar.
 - **Sair:** F.
 - **Desvirar:** R.
 
-Os botões do Canvas do carro também funcionam clicando com o mouse.
+Essas teclas só funcionam se você criou os bindings de teclado no mapa `Carro` (passo 5 da seção 2).
+
+Os botões do Canvas do carro também funcionam clicando com o mouse: enquanto você dirige, o `MotoristaSTP` destrava o cursor (opção **Liberar Cursor Ao Dirigir**) e, ao sair, devolve como estava.
+
+**Painel de diagnóstico.** Enquanto você dirige, aparece no canto da tela um quadro com cada ação do mapa `Carro`. Ele só aparece no editor e em Development Build; para tirar, desmarque **Mostrar Diagnostico** no `MotoristaSTP`.
+
+| O painel mostra | O que quer dizer |
+|---|---|
+| `ligada` e o valor muda quando você aperta | A ação funciona. Se o carro não anda, o problema é no carro (SCC) |
+| `ligada`, mas o valor fica em `0.00` | O toque ou a tecla não chega na ação: confira o Control Path do botão e os bindings |
+| `0 controle(s)` | Nenhum binding da ação está ligado a um dispositivo que existe. Faltam os bindings, ou o caminho está errado |
+| `DESLIGADA` | Outro script desligou a ação. O `MotoristaSTP` liga de novo e avisa no Console |
+| `timeScale: 0` | O jogo está pausado: o carro não anda |
+| `Saída recusada: ...` | O motivo de não ter saído (velocidade alta ou sem espaço do lado do carro) |
 
 ## O que conferir
 
-- **O carro não anda:**
+- **O carro não anda:** olhe o painel de diagnóstico (seção "Testar no editor"). Depois:
   - confira se os campos de **Controles do carro** do `MotoristaSTP` têm as ações do mapa `Carro`;
-  - confira se o Control Path de cada botão da tela é igual ao caminho da ação no `Carro`.
+  - confira se o Control Path de cada botão da tela é igual ao caminho da ação no `Carro`;
+  - confira se o Console mostra `[CanvasDoCarro] Canvas do carro na tela` ao entrar. Se não mostrar, falta o `CanvasDoCarro` na raiz do Canvas do carro.
 - **Aviso `Não achei o mapa "Gameplay"`:** o mapa do personagem a pé tem outro nome no seu input. Troque o nome em `Mapas Desligados Ao Dirigir`.
 - **Aviso `"Gameplay/..." é do mapa Gameplay`:** um campo do `MotoristaSTP` está com uma ação do personagem. Troque pela ação do `Carro`.
 - **Um binding sumiu da lista na janela do input:** no topo da janela, escolha **All Control Schemes**.

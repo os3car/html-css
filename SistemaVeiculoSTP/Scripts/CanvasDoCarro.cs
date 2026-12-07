@@ -66,7 +66,10 @@ public class CanvasDoCarro : MonoBehaviour
         foreach (GameObject ui in AcharUIsDoPlayer())
             Ocultar(ui, desligadosNoPlayer, pularEsteCanvas: true);
 
+        int mostrados = desligadosNoCarro.Count;
         Mostrar(desligadosNoCarro);
+        Debug.Log($"[CanvasDoCarro] Canvas do carro na tela ({mostrados} componente(s) ligados). " +
+                  $"Componentes da UI do player ocultos: {desligadosNoPlayer.Count}.", this);
     }
 
     private void Saiu(MotoristaSTP motorista)

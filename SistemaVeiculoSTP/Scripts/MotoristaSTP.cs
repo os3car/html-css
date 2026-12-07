@@ -73,6 +73,16 @@ public class MotoristaSTP : MonoBehaviour
     [Tooltip("O que conta como obstáculo/chão ao procurar onde sair. Inclua o chão, os carros e as construções.")]
     [SerializeField] private LayerMask obstaculosNaSaida = Physics.DefaultRaycastLayers;
 
+    [Header("Teste")]
+    [Tooltip("Enquanto dirige, destrava e mostra o cursor do mouse, para dar para clicar nos botões do Canvas do carro " +
+             "no editor. Ao sair, o cursor volta como estava. No celular não muda nada.")]
+    [SerializeField] private bool liberarCursorAoDirigir = true;
+#pragma warning disable 0414 // lidos só no diagnóstico, que não existe no build final
+    [Tooltip("Enquanto dirige, mostra no canto da tela o que cada ação do mapa Carro está recebendo. " +
+             "Só aparece no editor e em Development Build.")]
+    [SerializeField] private bool mostrarDiagnostico = true;
+#pragma warning restore 0414
+
     [Header("Eventos")]
     public UnityEvent aoEntrarNoVeiculo;
     public UnityEvent aoSairDoVeiculo;
@@ -89,7 +99,7 @@ public class MotoristaSTP : MonoBehaviour
     public bool EstaDirigindo => VeiculoAtual != null;
     public bool PodeEntrar => !EstaDirigindo && PassouOAtraso;
 
-    private bool PassouOAtraso => Time.time - horaDaUltimaTroca >= atrasoEntreEntrarESair;
+    private bool PassouOAtraso => Time.unscaledTime - horaDaUltimaTroca >= atrasoEntreEntrarESair;
 
     private enum Eixo { Lados, Frente, Tras }
 
@@ -102,6 +112,14 @@ public class MotoristaSTP : MonoBehaviour
     private readonly SCC_Inputs comandos = new SCC_Inputs();
     private readonly List<InputAction> acoesLigadasPorMim = new List<InputAction>();
     private readonly List<InputAction> acoesDoPersonagemDesligadas = new List<InputAction>();
+    private bool avisouAcaoDesligada;
+#pragma warning disable 0414 // lidos só no diagnóstico, que não existe no build final
+    private InputActionAsset inputAtual;
+    private string ultimaRecusa;
+#pragma warning restore 0414
+    private bool cursorGuardado;
+    private CursorLockMode cursorTravaAntes;
+    private bool cursorVisivelAntes;
     private readonly List<Behaviour> componentesParaDesligar = new List<Behaviour>();
     private readonly List<Behaviour> componentesQueEstavamLigados = new List<Behaviour>();
     private readonly List<Collider> collidersDesligados = new List<Collider>();
@@ -126,7 +144,9 @@ public class MotoristaSTP : MonoBehaviour
 
     private void OnEnable()
     {
-        if (EstaDirigindo) LigarControlesDoCarro();
+        if (!EstaDirigindo) return;
+        LiberarCursor();
+        LigarControlesDoCarro();
     }
 
     private void OnDisable()
@@ -135,6 +155,7 @@ public class MotoristaSTP : MonoBehaviour
         // Player some. Se ele for desligado ou destruído dirigindo (troca de cena, Stop), o
         // mapa Gameplay volta a ficar ligado para o próximo Player.
         DesligarControlesDoCarro();
+        DevolverCursor();
     }
 
     private void Update()
@@ -144,7 +165,9 @@ public class MotoristaSTP : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (EstaDirigindo) SeguirAssento();
+        if (!EstaDirigindo) return;
+        SeguirAssento();
+        if (liberarCursorAoDirigir) ManterCursorLivre(); // no LateUpdate para valer depois dos scripts do STP
     }
 
     // ---------------------------------------------------------------- entrar
@@ -158,8 +181,11 @@ public class MotoristaSTP : MonoBehaviour
         if (!listaMontada) MontarLista(true);
 
         VeiculoAtual = veiculo;
-        horaDaUltimaTroca = Time.time;
+        horaDaUltimaTroca = Time.unscaledTime;
+        avisouAcaoDesligada = false;
+        ultimaRecusa = null;
 
+        LiberarCursor();            // guarda o cursor como estava a pé, antes de mexer no STP
         DesligarModoAPe();          // primeiro desliga os scripts do personagem...
         LigarControlesDoCarro();    // ...depois troca o mapa Gameplay pelo mapa Carro
 
@@ -179,6 +205,7 @@ public class MotoristaSTP : MonoBehaviour
     private void LerControlesDoCarro()
     {
         VeiculoSCC veiculo = VeiculoAtual;
+        ManterAcoesDoCarroLigadas();
 
         // Freio segurado com o carro quase parado (até 5 km/h) vira ré: isso já é do SCC_Drivetrain.
         comandos.steerInput = Mathf.Clamp(LerEixo(direcao, Eixo.Lados), -1f, 1f);
@@ -225,7 +252,7 @@ public class MotoristaSTP : MonoBehaviour
         }
 
         VeiculoAtual = null;
-        horaDaUltimaTroca = Time.time;
+        horaDaUltimaTroca = Time.unscaledTime;
         veiculo.Estacionar();
 
         // Põe a base da cápsula do CharacterController um pouco acima do chão,
@@ -239,6 +266,7 @@ public class MotoristaSTP : MonoBehaviour
         DefinirObjetosDoSCC(false);
         DesligarControlesDoCarro(); // primeiro desliga o mapa Carro e devolve o Gameplay...
         LigarModoAPe();             // ...depois religa os scripts do personagem (e o CharacterController, já na posição nova)
+        DevolverCursor();
 
         aoSairDoVeiculo?.Invoke();
         AoSairDeVeiculo?.Invoke(this);
@@ -304,6 +332,45 @@ public class MotoristaSTP : MonoBehaviour
             if (mapa == null) LigarSePrecisar(acao);
             else foreach (InputAction doMapa in mapa.actions) LigarSePrecisar(doMapa);
         }
+
+        inputAtual = input;
+        int ligadas = 0, total = 0;
+        foreach (InputActionReference campo in campos)
+        {
+            InputAction acao = Acao(campo);
+            if (acao == null) continue;
+            total++;
+            if (acao.enabled) ligadas++;
+        }
+        Debug.Log($"[MotoristaSTP] Dirigindo. Ações do carro ligadas: {ligadas} de {total}. " +
+                  $"Ações do personagem desligadas: {acoesDoPersonagemDesligadas.Count}.", this);
+    }
+
+    /// <summary>
+    /// Se outro script (por exemplo, o gerenciador de input do STP) desligar uma ação do carro
+    /// enquanto o jogador dirige, ela é ligada de novo, com um aviso no Console.
+    /// </summary>
+    private void ManterAcoesDoCarroLigadas()
+    {
+        ManterLigada(direcao);
+        ManterLigada(acelerar);
+        ManterLigada(frear);
+        ManterLigada(freioDeMao);
+        ManterLigada(sair);
+        ManterLigada(desvirar);
+    }
+
+    private void ManterLigada(InputActionReference campo)
+    {
+        InputAction acao = Acao(campo);
+        if (acao == null || acao.enabled) return;
+
+        acao.Enable();
+        if (!acoesLigadasPorMim.Contains(acao)) acoesLigadasPorMim.Add(acao);
+        if (avisouAcaoDesligada) return;
+        avisouAcaoDesligada = true;
+        Debug.LogWarning($"[MotoristaSTP] Outro script desligou a ação \"{campo.name}\" enquanto você dirigia. " +
+                         "Ela foi ligada de novo.", this);
     }
 
     private void LigarSePrecisar(InputAction acao)
@@ -539,6 +606,8 @@ public class MotoristaSTP : MonoBehaviour
 
     private void RecusarSaida(string motivo)
     {
+        ultimaRecusa = motivo;
+        Debug.Log($"[MotoristaSTP] Não saiu do carro: {motivo}", this);
         aoRecusarSaida?.Invoke(motivo);
         AoRecusarSaidaDeVeiculo?.Invoke(this, motivo);
     }
@@ -555,6 +624,93 @@ public class MotoristaSTP : MonoBehaviour
         if (cameraDoCarro != null) cameraDoCarro.gameObject.SetActive(ativo);
         if (painelDoCarro != null) painelDoCarro.gameObject.SetActive(ativo);
     }
+
+    // ---------------------------------------------------------------- cursor (teste no editor)
+
+    private void LiberarCursor()
+    {
+        if (!liberarCursorAoDirigir || cursorGuardado) return;
+        cursorTravaAntes = Cursor.lockState;
+        cursorVisivelAntes = Cursor.visible;
+        cursorGuardado = true;
+        ManterCursorLivre();
+    }
+
+    private static void ManterCursorLivre()
+    {
+        if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+        if (!Cursor.visible) Cursor.visible = true;
+    }
+
+    private void DevolverCursor()
+    {
+        if (!cursorGuardado) return;
+        cursorGuardado = false;
+        Cursor.lockState = cursorTravaAntes;
+        Cursor.visible = cursorVisivelAntes;
+    }
+
+    // ---------------------------------------------------------------- diagnóstico na tela
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    private GUIStyle estiloDoDiagnostico;
+
+    private void OnGUI()
+    {
+        if (!mostrarDiagnostico || !EstaDirigindo) return;
+
+        if (estiloDoDiagnostico == null)
+        {
+            estiloDoDiagnostico = new GUIStyle(GUI.skin.box)
+            {
+                alignment = TextAnchor.UpperLeft,
+                fontSize = Mathf.Max(12, Screen.height / 40),
+                wordWrap = true
+            };
+        }
+
+        var texto = new System.Text.StringBuilder();
+        texto.AppendLine("Diagnóstico do carro (MotoristaSTP)");
+        texto.AppendLine($"{VeiculoAtual.name}: {VeiculoAtual.VelocidadeKmh:0} km/h   timeScale: {Time.timeScale:0.##}");
+        LinhaDaAcao(texto, "Direcao", direcao, comandos.steerInput.ToString("0.00"));
+        LinhaDaAcao(texto, "Acelerar", acelerar, comandos.throttleInput.ToString("0.00"));
+        LinhaDaAcao(texto, "Frear", frear, comandos.brakeInput.ToString("0.00"));
+        LinhaDaAcao(texto, "FreioDeMao", freioDeMao, EstaApertado(freioDeMao) ? "apertado" : "solto");
+        LinhaDaAcao(texto, "Sair", sair, EstaApertado(sair) ? "apertado" : "solto");
+        LinhaDaAcao(texto, "Desvirar", desvirar, EstaApertado(desvirar) ? "apertado" : "solto");
+
+        foreach (string nome in mapasDesligadosAoDirigir)
+        {
+            if (string.IsNullOrEmpty(nome) || inputAtual == null) continue;
+            InputActionMap mapa = inputAtual.FindActionMap(nome);
+            if (mapa == null) continue;
+            int ligadas = 0, total = 0;
+            foreach (InputAction acao in mapa.actions)
+            {
+                total++;
+                if (acao.enabled) ligadas++;
+            }
+            texto.AppendLine($"Mapa {mapa.name} (personagem a pé): {ligadas} de {total} ações ligadas");
+        }
+        texto.AppendLine($"Cursor: {Cursor.lockState}");
+        if (!string.IsNullOrEmpty(ultimaRecusa)) texto.AppendLine($"Saída recusada: {ultimaRecusa}");
+
+        GUILayout.BeginArea(new Rect(10f, 10f, Screen.width * 0.5f, Screen.height - 20f));
+        GUILayout.Label(texto.ToString(), estiloDoDiagnostico);
+        GUILayout.EndArea();
+    }
+
+    private static void LinhaDaAcao(System.Text.StringBuilder texto, string rotulo, InputActionReference campo, string valor)
+    {
+        InputAction acao = Acao(campo);
+        if (acao == null)
+        {
+            texto.AppendLine($"{rotulo}: campo vazio");
+            return;
+        }
+        texto.AppendLine($"{rotulo}: {(acao.enabled ? "ligada" : "DESLIGADA")} | {valor} | {acao.controls.Count} controle(s)");
+    }
+#endif
 
     // O Unity 6.6 marcou FindFirstObjectByType e os FindObjectsByType com FindObjectsSortMode
     // como obsoletos. Aqui fica a versão certa para cada Unity.
