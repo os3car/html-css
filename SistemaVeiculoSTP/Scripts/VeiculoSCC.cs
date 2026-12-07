@@ -90,8 +90,7 @@ public class VeiculoSCC : MonoBehaviour
 
         // Nenhum carro escuta o teclado/gamepad do SCC sozinho: só o carro em que o jogador entrar.
         // Sem isso, TODOS os carros do mapa andariam juntos quando você apertasse acelerar.
-        AdaptadorSCC.DefinirControleExterno(processadorDeEntrada, true);
-        AdaptadorSCC.EnviarComandos(processadorDeEntrada, 0f, 0f, 0f, puxarFreioDeMaoAoSair ? 1f : 0f);
+        AdaptadorSCC.Estacionar(processadorDeEntrada, puxarFreioDeMaoAoSair ? 1f : 0f);
         if (controles != null) controles.enabled = false;
     }
 
@@ -130,8 +129,7 @@ public class VeiculoSCC : MonoBehaviour
     {
         Motorista = novoMotorista;
         SairModoEconomia();
-        AdaptadorSCC.DefinirControleExterno(processadorDeEntrada, true);
-        AdaptadorSCC.EnviarComandos(processadorDeEntrada, 0f, 0f, 0f, 0f);
+        AdaptadorSCC.AssumirComandos(processadorDeEntrada);
         if (desligarSomAoSair) DefinirSom(true);
         DefinirInteracaoHabilitada(false);
         if (controles != null) controles.enabled = true;
@@ -141,7 +139,7 @@ public class VeiculoSCC : MonoBehaviour
     {
         Motorista = null;
         if (controles != null) controles.enabled = false;
-        AdaptadorSCC.EnviarComandos(processadorDeEntrada, 0f, 0f, 0f, puxarFreioDeMaoAoSair ? 1f : 0f);
+        AdaptadorSCC.Estacionar(processadorDeEntrada, puxarFreioDeMaoAoSair ? 1f : 0f);
         if (desligarSomAoSair) DefinirSom(false);
         DefinirInteracaoHabilitada(true);
         tempoParado = 0f;

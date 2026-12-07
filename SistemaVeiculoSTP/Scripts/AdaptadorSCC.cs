@@ -3,41 +3,57 @@ using UnityEngine;
 /// <summary>
 /// ÚNICO arquivo que mexe direto no código do Simple Car Controller (SCC).
 ///
-/// Os nomes usados aqui vêm dos campos que o manual do SCC mostra no Inspector:
-///   SCC_InputProcessor > Inputs > Throttle / Steer / Brake / Handbrake Input
-///   SCC_InputProcessor > Receive Inputs From Input Manager
-///   SCC_Camera         > Player Car
-///   SCC_Dashboard      > Car
-///
-/// Se a sua versão do SCC usar outro nome, o erro de compilação aponta para cá:
-/// abra o script do SCC, veja o nome certo e corrija só este arquivo.
+/// Conferido com o código do SCC (versão 2023): SCC_InputProcessor, SCC_Inputs,
+/// SCC_InputManager, SCC_Drivetrain e SCC_Camera.
+/// Ainda não conferido: o campo "car" do SCC_Dashboard (veio do Inspector no manual).
 /// </summary>
 public static class AdaptadorSCC
 {
     /// <summary>
-    /// true  = o carro obedece só aos comandos enviados por <see cref="EnviarComandos"/>.
-    /// false = o carro volta a ler o SCC_InputManager (teclado/gamepad globais do SCC).
+    /// Tira o carro do SCC_InputManager (teclado/gamepad globais do SCC) e zera os comandos.
     /// </summary>
-    public static void DefinirControleExterno(SCC_InputProcessor processador, bool controleExterno)
+    public static void AssumirComandos(SCC_InputProcessor processador)
     {
         if (processador == null) return;
-        processador.receiveInputsFromInputManager = !controleExterno;
+        processador.receiveInputsFromInputManager = false;
+
+        // Objeto novo de propósito: com "Smooth Inputs" desligado, o SCC faz
+        // "inputs = SCC_InputManager.Instance.inputs", e o carro passa a COMPARTILHAR o objeto
+        // de outro. Com um objeto só dele, nenhum carro estacionado anda junto com o seu.
+        processador.inputs = new SCC_Inputs();
     }
 
-    /// <summary>Valores: acelerador, freio e freio de mão de 0 a 1; direção de -1 a 1.</summary>
-    public static void EnviarComandos(SCC_InputProcessor processador, float acelerador, float direcao, float freio, float freioDeMao)
+    /// <summary>
+    /// Comandos de quem está dirigindo, uma vez por frame. Usa o OverrideInputs do SCC,
+    /// que respeita "Smooth Inputs" e "Smoothing Factor" do SCC_InputProcessor.
+    /// </summary>
+    public static void EnviarComandos(SCC_InputProcessor processador, SCC_Inputs comandos)
     {
         if (processador == null) return;
-        processador.inputs.throttleInput = acelerador;
-        processador.inputs.steerInput = direcao;
-        processador.inputs.brakeInput = freio;
-        processador.inputs.handbrakeInput = freioDeMao;
+        processador.OverrideInputs(comandos);
+    }
+
+    /// <summary>
+    /// Carro sem motorista: zera tudo na hora (sem suavização), com ou sem freio de mão.
+    /// </summary>
+    public static void Estacionar(SCC_InputProcessor processador, float freioDeMao)
+    {
+        if (processador == null) return;
+        processador.receiveInputsFromInputManager = false;
+        processador.inputs = new SCC_Inputs { handbrakeInput = freioDeMao };
     }
 
     public static void DefinirAlvoDaCamera(SCC_Camera camera, Transform alvo)
     {
         if (camera == null) return;
         camera.playerCar = alvo;
+        if (alvo == null) return;
+
+        // Já começa atrás do carro (mesma conta do LateUpdate do SCC_Camera), em vez de
+        // girar a partir de onde a câmera parou da última vez.
+        Quaternion giro = Quaternion.Euler(0f, alvo.eulerAngles.y, 0f);
+        camera.transform.position = alvo.position + Vector3.up * camera.height + giro * new Vector3(0f, 0f, -camera.distance);
+        camera.transform.LookAt(alvo.position + camera.lookAtOffset);
     }
 
     public static void DefinirCarroDoPainel(SCC_Dashboard painel, SCC_Drivetrain carro)

@@ -18,7 +18,7 @@ Copie a pasta `Scripts` para dentro de `Assets/` (fora de qualquer pasta `Editor
 ## 1. Projeto
 
 - `Edit > Project Settings > Player > Active Input Handling` em **Input System Package (New)** ou **Both**. Os dois assets pedem isso.
-- Se aparecer erro de compilação no `AdaptadorSCC.cs`, é porque algum nome do SCC é diferente na sua versão (veja "O que conferir" lá embaixo).
+- O código do SCC que você usa já é de Unity 6 (`linearVelocity`); os scripts daqui funcionam nela e em versões anteriores.
 
 ## 2. O carro (faça uma vez e salve como prefab)
 
@@ -69,16 +69,18 @@ Depois adicione **HUDDoVeiculo** na raiz do Canvas: `HUD A Pe` = o grupo dos con
 
 No editor, dá para testar com teclado: **WASD/setas**, **Espaço** (freio de mão), **F** (sair), **R** (desvirar).
 
-## O que conferir (não tive acesso ao código-fonte dos assets)
+## O que conferir
 
-Usei só os dois manuais. Estes pontos dependem de nomes que não consegui ver:
+**Lado do carro: conferido com o código do SCC** (`SCC_InputProcessor`, `SCC_Inputs`, `SCC_InputManager`, `SCC_Drivetrain`, `SCC_Camera`).
+- **Ré**: segure o freio com o carro a até 5 km/h e ele engata a ré sozinho (é do `SCC_Drivetrain`). Em ré, o acelerar vira freio.
+- **Suavização** do volante e dos pedais: é a do `SCC_InputProcessor` (`Smooth Inputs` / `Smoothing Factor`, padrão 5 = 0,2 s até o fim). Para botões de toque, deixe `Smooth Inputs` ligado.
+- Falta conferir só o campo `car` do `SCC_Dashboard` (velocímetro). Se der erro de compilação, ele vai estar no `AdaptadorSCC.cs`.
 
-1. **Nomes do SCC** no `AdaptadorSCC.cs`: `inputs.throttleInput/steerInput/brakeInput/handbrakeInput`, `receiveInputsFromInputManager`, `SCC_Camera.playerCar` e `SCC_Dashboard.car`. Tirei esses nomes dos campos que aparecem no Inspector, no manual. Se a compilação reclamar, corrija só esse arquivo.
-2. **Ré**: o `SCC_Drivetrain` tem um campo `Direction`, o que sugere que ele dá ré sozinho quando você segura o freio com o carro parado. Teste. Se não der ré, me avise.
-3. **Nomes das classes do STP** no preenchimento automático (veja o Console).
-4. **Botão que dispara algo do STP junto** (ex.: "Sair" abrindo o inventário): adicione o componente de input do STP que reagiu à lista `Componentes Desligados Ao Dirigir`.
-5. **Morte dentro do carro**: chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador "preso" no carro.
-6. Ao sair, a câmera do STP pode voltar olhando para onde você olhava antes de entrar, porque o look handler guarda o ângulo dele.
+**Lado do personagem: ainda baseado só no manual do STP.**
+1. **Nomes das classes do STP** no preenchimento automático (veja o Console).
+2. **Botão que dispara algo do STP junto** (ex.: "Sair" abrindo o inventário): adicione o componente de input do STP que reagiu à lista `Componentes Desligados Ao Dirigir`.
+3. **Morte dentro do carro**: chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador "preso" no carro.
+4. Ao sair, a câmera do STP pode voltar olhando para onde você olhava antes de entrar, porque o look handler guarda o ângulo dele.
 
 ## Desempenho no celular
 

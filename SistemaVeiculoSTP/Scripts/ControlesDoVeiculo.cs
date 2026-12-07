@@ -12,12 +12,15 @@ using UnityEngine.InputSystem;
 //   Virar à esquerda (botão) . OnScreenButton -> <Gamepad>/dpad/left
 //   Virar à direita (botão) .. OnScreenButton -> <Gamepad>/dpad/right
 //   Acelerar ................. OnScreenButton -> <Gamepad>/rightTrigger
-//   Freio / ré ............... OnScreenButton -> <Gamepad>/leftTrigger
+//   Freio / ré ............... OnScreenButton -> <Gamepad>/leftTrigger   (segurar parado = ré)
 //   Freio de mão ............. OnScreenButton -> <Gamepad>/buttonEast
 //   Sair do carro ............ OnScreenButton -> <Gamepad>/buttonNorth
 //   Desvirar ................. OnScreenButton -> <Gamepad>/leftStickPress
 //
 // Dá para trocar qualquer binding no Inspector.
+//
+// A suavização do volante e dos pedais é a do próprio SCC:
+// SCC_InputProcessor > Smooth Inputs / Smoothing Factor (padrão 5 = 0,2 s até o fim).
 [DisallowMultipleComponent]
 public class ControlesDoVeiculo : MonoBehaviour
 {
@@ -29,19 +32,13 @@ public class ControlesDoVeiculo : MonoBehaviour
     [SerializeField] private InputAction sair = new InputAction("Sair", InputActionType.Button);
     [SerializeField] private InputAction desvirar = new InputAction("Desvirar", InputActionType.Button);
 
-    [Header("Volante")]
-    [Tooltip("Quão rápido o volante gira até o fim (por segundo). Deixa os botões de toque suaves.")]
-    [SerializeField, Min(0.1f)] private float velocidadeVirar = 3f;
-    [Tooltip("Quão rápido o volante volta ao centro quando você solta (por segundo).")]
-    [SerializeField, Min(0.1f)] private float velocidadeRetorno = 5f;
-
     [Header("Proteção")]
     [Tooltip("Ignora 'Sair' logo depois de entrar, para o mesmo toque não te tirar do carro.")]
     [SerializeField, Min(0f)] private float atrasoParaPermitirSaida = 0.5f;
 
     private VeiculoSCC veiculo;
     private SCC_InputProcessor processador;
-    private float direcaoAtual;
+    private readonly SCC_Inputs comandos = new SCC_Inputs();
     private float horaQueLigou;
     private InputAction[] todasAsAcoes;
 
@@ -56,7 +53,7 @@ public class ControlesDoVeiculo : MonoBehaviour
     private void OnEnable()
     {
         horaQueLigou = Time.time;
-        direcaoAtual = 0f;
+        comandos.throttleInput = comandos.steerInput = comandos.brakeInput = comandos.handbrakeInput = 0f;
         foreach (InputAction acao in todasAsAcoes) acao.Enable();
     }
 
@@ -69,16 +66,12 @@ public class ControlesDoVeiculo : MonoBehaviour
     {
         if (veiculo == null) return;
 
-        float alvo = Mathf.Clamp(direcao.ReadValue<float>(), -1f, 1f);
-        float velocidade = Mathf.Approximately(alvo, 0f) ? velocidadeRetorno : velocidadeVirar;
-        direcaoAtual = Mathf.MoveTowards(direcaoAtual, alvo, velocidade * Time.deltaTime);
-
-        AdaptadorSCC.EnviarComandos(
-            processador,
-            Mathf.Clamp01(acelerar.ReadValue<float>()),
-            direcaoAtual,
-            Mathf.Clamp01(frear.ReadValue<float>()),
-            freioDeMao.ReadValue<float>() > 0.5f ? 1f : 0f);
+        // Freio segurado com o carro quase parado (até 5 km/h) vira ré: isso já é do SCC_Drivetrain.
+        comandos.throttleInput = Mathf.Clamp01(acelerar.ReadValue<float>());
+        comandos.steerInput = Mathf.Clamp(direcao.ReadValue<float>(), -1f, 1f);
+        comandos.brakeInput = Mathf.Clamp01(frear.ReadValue<float>());
+        comandos.handbrakeInput = freioDeMao.ReadValue<float>() > 0.5f ? 1f : 0f;
+        AdaptadorSCC.EnviarComandos(processador, comandos);
 
         if (desvirar.WasPressedThisFrame()) veiculo.Desvirar();
 
