@@ -9,7 +9,7 @@ O jogador olha para o carro, toca em **Interagir** (o próprio sistema de intera
 | `MotoristaSTP` | Raiz do Player do STP (onde está o `Character`) | Desliga inputs/movimento/câmera do STP ao entrar, liga de volta ao sair, acha lugar livre para sair |
 | `VeiculoSCC` | Raiz do carro (com `SCC_Drivetrain` e `Rigidbody`) | Quem dirige, freio de mão ao estacionar, desvirar, **modo economia** para carros parados |
 | `ControlesDoVeiculo` | Raiz do carro | Lê o Input System (toque, teclado, gamepad) e manda para o SCC |
-| `VeiculoInteragivel` | Collider do carro que o raio de interação do STP acerta | O "Dirigir" que aparece na UI de interação do STP |
+| `VeiculoInteragivel` | Filho `Porta` do carro, junto do `Interactable` do STP | Escuta o "Interagir" do STP e põe o jogador no carro |
 | `HUDDoVeiculo` | Objeto da cena sempre ativo (ex.: raiz do Canvas) | Troca o HUD a pé pelo HUD do carro |
 | `AdaptadorSCC` | Não vai em objeto | Único arquivo que mexe no código do SCC |
 
@@ -25,10 +25,12 @@ Copie a pasta `Scripts` para dentro de `Assets/` (fora de qualquer pasta `Editor
 1. Monte o carro normalmente pelo SCC: `Tools > BCG > SCC > Add Main Controller To Vehicle`, crie os WheelColliders, ajuste o COM e coloque um collider na carroceria.
 2. Adicione **VeiculoSCC**. Ele cria sozinho os filhos `AssentoMotorista`, `SaidaEsquerda` e `SaidaDireita`. Com o carro selecionado, a esfera azul é o assento e as verdes são as saídas: posicione as verdes do lado de fora das portas, no nível do chão.
 3. Adicione **ControlesDoVeiculo**. Os bindings já vêm prontos.
-4. No objeto do collider da carroceria (ou num filho `Porta` com BoxCollider), adicione **VeiculoInteragivel**:
-   - `Interaction Text`: "Dirigir"
-   - `Hold Duration`: 0 (ou 0.3 para não entrar por engano)
-   - A **layer** desse objeto precisa estar no `Layer Mask` do **Interaction Handler** do Player.
+4. A porta (o que o jogador "olha" para entrar):
+   - Crie um filho do carro chamado `Porta`, com um **BoxCollider** marcado como **Is Trigger**, do lado do motorista. Deixe a caixa **um pouco para fora da lataria** (10–20 cm). O STP só aceita o alvo se nada sólido estiver na frente, e uma caixa escondida dentro da carroceria fica "bloqueada" pelo próprio carro.
+   - Adicione o **Interactable** do STP nesse objeto. Ele já coloca o objeto na layer `Interactable` e adiciona o contorno (`MaterialEffect`).
+   - `Interact Title`: "Dirigir". `Hold Duration`: 0 (ou 0.3 para não entrar por engano).
+   - Adicione **VeiculoInteragivel** no mesmo objeto.
+   - Não coloque o `Interactable` na carroceria: ele trocaria a layer da carroceria inteira.
 5. Na Collision Matrix (o STP usa layers próprias), confira se a layer do carro colide com o terreno e com a layer do Player.
 
 Pode espalhar quantos carros quiser pelo mapa. Os carros ignoram o teclado e o gamepad até o jogador entrar, então eles não andam todos juntos.
@@ -43,9 +45,11 @@ Pode espalhar quantos carros quiser pelo mapa. Os carros ignoram o teclado e o g
 ## 4. Player do STP
 
 1. Adicione **MotoristaSTP** na raiz do Player.
-2. No menu ⋮ do componente, clique em **Preencher componentes do STP automaticamente** e veja o Console. O esperado é algo como:
-   `PlayerMovementInput, PlayerLookInput, PlayerInteractionInput, PlayerWieldablesInput, PlayerBuildingInput, PlayerObjectCarryInput, CharacterMover, InteractionHandler, Camera, AudioListener`.
-   Se faltar algum (o nome da classe pode ser outro na sua versão), arraste o componente para a lista na mão.
+2. No menu ⋮ do componente, clique em **Preencher componentes do STP automaticamente** e veja o Console. Os nomes procurados vêm do manual antigo, então na sua versão alguns podem não aparecer. Arraste para a lista, na mão, o que faltar:
+   - os scripts de **input** do Player (andar, olhar, interagir, armas, construir, carregar);
+   - o script que **move** o personagem (o que tem velocidade, pulo e gravidade). Se ele não estiver na lista, aparece um aviso amarelo no Console;
+   - a **Camera** e o **AudioListener** do Player.
+   O `InteractionHandler` não precisa entrar na lista: o `MotoristaSTP` já cuida dele.
 3. `Objetos Desligados Ao Dirigir`: coisas **dentro do Player** que devem sumir, como a UI de interação do STP e o braço/arma, se aparecerem dentro do carro.
 
 ## 5. HUD do carro (mobile)
@@ -76,8 +80,8 @@ No editor, dá para testar com teclado: **WASD/setas**, **Espaço** (freio de m�
 - **Suavização** do volante e dos pedais: é a do `SCC_InputProcessor` (`Smooth Inputs` / `Smoothing Factor`, padrão 5 = 0,2 s até o fim). Para botões de toque, deixe `Smooth Inputs` ligado.
 - Falta conferir só o campo `car` do `SCC_Dashboard` (velocímetro). Se der erro de compilação, ele vai estar no `AdaptadorSCC.cs`.
 
-**Lado do personagem: ainda baseado só no manual do STP.**
-1. **Nomes das classes do STP** no preenchimento automático (veja o Console).
+**Lado do personagem: interação conferida com o código do STP** (`Interactable`, `IInteractable`, `InteractionHandler`). O resto ainda vem do manual:
+1. **Nomes das classes do STP** no preenchimento automático (veja o Console e o passo 4).
 2. **Botão que dispara algo do STP junto** (ex.: "Sair" abrindo o inventário): adicione o componente de input do STP que reagiu à lista `Componentes Desligados Ao Dirigir`.
 3. **Morte dentro do carro**: chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador "preso" no carro.
 4. Ao sair, a câmera do STP pode voltar olhando para onde você olhava antes de entrar, porque o look handler guarda o ângulo dele.

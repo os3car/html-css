@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PolymindGames;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -15,15 +16,16 @@ using UnityEngine.Events;
 public class MotoristaSTP : MonoBehaviour
 {
     [Header("Componentes desligados enquanto dirige")]
-    [Tooltip("Inputs do STP, Character Mover, Interaction Handler, Camera e AudioListener do jogador. " +
-             "Se a lista ficar vazia, é preenchida sozinha pelos nomes abaixo (veja o Console).")]
+    [Tooltip("Inputs do STP, o script que move o personagem, Camera e AudioListener do jogador. " +
+             "Se a lista ficar vazia, é preenchida sozinha pelos nomes abaixo (veja o Console). " +
+             "O InteractionHandler NÃO precisa estar aqui: ele é tratado à parte.")]
     [SerializeField] private List<Behaviour> componentesDesligadosAoDirigir = new List<Behaviour>();
 
     [Tooltip("Nomes de classe procurados no preenchimento automático (no Player e nos filhos).")]
     [SerializeField] private string[] nomesParaPreencherAutomaticamente =
     {
         "PlayerMovementInput", "PlayerLookInput", "PlayerInteractionInput", "PlayerWieldablesInput",
-        "PlayerBuildingInput", "PlayerObjectCarryInput", "CharacterMover", "InteractionHandler",
+        "PlayerBuildingInput", "PlayerObjectCarryInput", "CharacterMotor", "CharacterMover",
         "Camera", "AudioListener",
     };
 
@@ -58,6 +60,8 @@ public class MotoristaSTP : MonoBehaviour
     public bool EstaDirigindo => VeiculoAtual != null;
 
     private CharacterController controlador;
+    private InteractionHandler manipuladorDeInteracao;
+    private bool interacaoEstavaLigada;
     private readonly List<Behaviour> componentesQueEstavamLigados = new List<Behaviour>();
     private readonly List<Collider> collidersDesligados = new List<Collider>();
     private readonly List<Collider> bufferColliders = new List<Collider>();
@@ -65,7 +69,9 @@ public class MotoristaSTP : MonoBehaviour
     private void Awake()
     {
         controlador = GetComponentInChildren<CharacterController>(true);
+        manipuladorDeInteracao = GetComponentInChildren<InteractionHandler>(true);
         if (componentesDesligadosAoDirigir.Count == 0) PreencherAutomaticamente();
+        AvisarSeFaltarScriptDeMovimento();
 
         // Se o Player for um prefab (sem acesso à cena), acha a câmera e o painel do SCC sozinho.
         if (cameraDoCarro == null) cameraDoCarro = AcharNaCena<SCC_Camera>();
@@ -181,6 +187,16 @@ public class MotoristaSTP : MonoBehaviour
 
     private void DesligarModoAPe()
     {
+        if (manipuladorDeInteracao != null)
+        {
+            // Encerra a interação em andamento (o toque em "Dirigir"). Sem isso, o
+            // InteractionHandler continuaria achando que ela não terminou e, depois de sair
+            // do carro, recusaria qualquer outra interação.
+            manipuladorDeInteracao.StopInteraction();
+            interacaoEstavaLigada = manipuladorDeInteracao.InteractionEnabled;
+            manipuladorDeInteracao.InteractionEnabled = false; // avisa a UI do STP
+        }
+
         componentesQueEstavamLigados.Clear();
         foreach (Behaviour componente in componentesDesligadosAoDirigir)
         {
@@ -207,6 +223,25 @@ public class MotoristaSTP : MonoBehaviour
 
         foreach (Behaviour componente in componentesQueEstavamLigados) if (componente != null) componente.enabled = true;
         componentesQueEstavamLigados.Clear();
+
+        if (manipuladorDeInteracao != null && interacaoEstavaLigada)
+            manipuladorDeInteracao.InteractionEnabled = true;
+    }
+
+    private void AvisarSeFaltarScriptDeMovimento()
+    {
+        if (controlador == null) return;
+        foreach (Behaviour componente in componentesDesligadosAoDirigir)
+        {
+            if (componente == null) continue;
+            string nome = componente.GetType().Name;
+            if (nome.Contains("Motor") || nome.Contains("Mover")) return;
+        }
+
+        // Se o script que move o personagem continuar ligado com o CharacterController
+        // desligado, ele acumula gravidade e o jogador pode cair "com tudo" ao sair do carro.
+        Debug.LogWarning("[MotoristaSTP] Não achei o script que move o personagem (o que tem velocidade, " +
+                         "pulo e gravidade). Arraste-o para 'Componentes Desligados Ao Dirigir'.", this);
     }
 
     private void DefinirObjetosDoSCC(bool ativo)

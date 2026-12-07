@@ -1,55 +1,68 @@
+using PolymindGames;
 using UnityEngine;
 
-// Fica no mesmo namespace dos exemplos do manual do STP (Interaction > Extension),
-// para enxergar Interactable / ICharacter / IInteractable do mesmo jeito que eles.
-namespace SurvivalTemplatePro
+/// <summary>
+/// Vai no MESMO objeto do componente Interactable do STP: um filho do carro chamado
+/// "Porta", com um BoxCollider marcado como Is Trigger e um pouco para fora da lataria.
+///
+/// O Interactable do STP não deixa sobrescrever o OnInteract, mas avisa pelo evento
+/// "Interacted". Este script escuta esse evento e coloca o jogador no carro.
+/// </summary>
+[DisallowMultipleComponent]
+[RequireComponent(typeof(Interactable))]
+public class VeiculoInteragivel : MonoBehaviour
 {
-    /// <summary>
-    /// Coloque no objeto do carro que tem o Collider que o raio de interação do STP acerta
-    /// (ex.: a carroceria, ou um filho "Porta" com BoxCollider), numa layer que esteja no
-    /// "Layer Mask" do Interaction Handler do Player.
-    ///
-    /// No Inspector, preencha "Interaction Text" (ex.: "Dirigir") e, se quiser,
-    /// "Hold Duration" (segurar o botão por X segundos para entrar).
-    /// </summary>
-    public class VeiculoInteragivel : Interactable
+    [Tooltip("Se ficar vazio, procura o VeiculoSCC nos pais.")]
+    [SerializeField] private VeiculoSCC veiculo;
+
+    private Interactable interagivel;
+
+    private Interactable Interagivel
     {
-        [Tooltip("Se ficar vazio, procura o VeiculoSCC no objeto ou nos pais.")]
-        [SerializeField] private VeiculoSCC veiculo;
-
-        public override void OnInteract(ICharacter character)
+        get
         {
-            base.OnInteract(character);
+            if (interagivel == null) interagivel = GetComponent<Interactable>();
+            return interagivel;
+        }
+    }
 
-            if (veiculo == null) veiculo = GetComponentInParent<VeiculoSCC>();
-            if (veiculo == null)
-            {
-                Debug.LogWarning("[VeiculoInteragivel] Nenhum VeiculoSCC no carro.", this);
-                return;
-            }
+    private void Awake()
+    {
+        if (veiculo == null) veiculo = GetComponentInParent<VeiculoSCC>();
+        if (string.IsNullOrEmpty(Interagivel.Title)) Interagivel.Title = "Dirigir";
+    }
 
-            // O Character do STP é um componente: a partir dele achamos o MotoristaSTP.
-            Component personagem = character as Component;
-            MotoristaSTP motorista = null;
-            if (personagem != null)
-            {
-                motorista = personagem.GetComponentInParent<MotoristaSTP>();
-                if (motorista == null) motorista = personagem.GetComponentInChildren<MotoristaSTP>();
-            }
+    private void OnEnable() => Interagivel.Interacted += AoInteragir;
 
-            if (motorista == null)
-            {
-                Debug.LogWarning("[VeiculoInteragivel] Adicione o MotoristaSTP no objeto raiz do Player do STP.", this);
-                return;
-            }
+    private void OnDisable() => Interagivel.Interacted -= AoInteragir;
 
-            motorista.EntrarNoVeiculo(veiculo);
+    /// <summary>Chamado pelo VeiculoSCC: carro ocupado não aparece para interação.</summary>
+    public void DefinirOcupado(bool ocupado)
+    {
+        // O InteractionEnabled do Interactable é o próprio "enabled" do componente.
+        Interagivel.enabled = !ocupado;
+    }
+
+    private void AoInteragir(IInteractable origem, ICharacter personagem)
+    {
+        if (veiculo == null)
+        {
+            Debug.LogWarning("[VeiculoInteragivel] Nenhum VeiculoSCC nos pais deste objeto.", this);
+            return;
+        }
+        if (personagem == null) return;
+
+        MotoristaSTP motorista = personagem.transform.GetComponentInParent<MotoristaSTP>();
+        if (motorista == null) motorista = personagem.transform.GetComponentInChildren<MotoristaSTP>();
+        if (motorista == null)
+        {
+            Debug.LogWarning("[VeiculoInteragivel] Adicione o MotoristaSTP no objeto raiz do Player do STP.", this);
+            return;
         }
 
-        /// <summary>Chamado pelo VeiculoSCC: carro ocupado não mostra "Dirigir".</summary>
-        public void DefinirOcupado(bool ocupado)
-        {
-            ((IInteractable)this).InteractionEnabled = !ocupado;
-        }
+        // Tira o contorno (MaterialEffect) e o texto "Dirigir" da tela antes de entrar,
+        // porque o InteractionHandler vai ser desligado e não vai fazer isso sozinho.
+        Interagivel.OnHoverEnd(personagem);
+        motorista.EntrarNoVeiculo(veiculo);
     }
 }
