@@ -80,7 +80,13 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
    - `Canvas Scaler`: **Scale With Screen Size** (por exemplo, 1920×1080, *Match* 0,5), como no seu HUD a pé.
    - Se quiser, use o seu `SafeAreaMobile` e o `ControleEditavel` nele também.
 2. Adicione **CanvasDoCarro** na raiz desse Canvas. **Deixe o Canvas ativo** no editor: ele se oculta sozinho quando o jogo começa.
-3. Os botões: para cada um, crie uma Image dentro do Canvas (`GameObject > UI > Image`), adicione o componente da tabela e preencha o **Control Path**. A regra é uma só: o Control Path do botão é o mesmo caminho da ação no mapa `Carro`.
+3. Os botões: **cada botão é a sua própria Image**, do tamanho do botão e no lugar dele na tela. A Image é o desenho do botão e a área de toque dele. Para cada um:
+   - crie uma Image dentro do Canvas (`GameObject > UI > Image`) e ponha o desenho em `Source Image`;
+   - deixe o **Raycast Target** marcado (é ele que recebe o toque);
+   - em **Anchor Presets**, prenda o botão no canto mais perto dele, para ele ficar no lugar em qualquer celular;
+   - adicione o componente da tabela e preencha o **Control Path**. A regra é uma só: o Control Path do botão é o mesmo caminho da ação no mapa `Carro`.
+
+   **Não cubra o Canvas com uma Image transparente.** Mesmo com alpha 0, uma Image com Raycast Target recebe o toque. Se ela ficar por cima dos botões, eles param de funcionar. Para um objeto do tamanho da tela (por exemplo, para o `SafeAreaMobile`), use um objeto vazio, sem Image.
 
    | Botão | Componente | Control Path |
    |---|---|---|
@@ -91,7 +97,7 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
    | Sair | On-Screen Button | `<Gamepad>/buttonNorth` |
    | Desvirar (opcional) | On-Screen Button | `<Gamepad>/buttonWest` |
 
-   O volante usa só o lado do analógico (esquerda/direita), porque o binding da `Direcao` é o `x` dele.
+   **O volante** são duas Images: a base (o círculo, parada, sem componente) e, dentro dela, a bolinha com o **On-Screen Stick**. A bolinha é o que se mexe ao arrastar; `Movement Range` é até onde ela vai, em pixels. Dá para copiar o analógico do seu HUD a pé para o Canvas do carro e só conferir o Control Path. O carro usa só o lado do analógico (esquerda/direita), porque o binding da `Direcao` é o `x` dele.
 4. **Setas ← → em vez do volante (opcional):**
    - No Canvas, use dois On-Screen Button, um com `<Gamepad>/dpad/left` e outro com `<Gamepad>/dpad/right`.
    - No input, na ação `Direcao`, adicione um **Add Positive/Negative Binding** com *Negative* `<Gamepad>/dpad/left` e *Positive* `<Gamepad>/dpad/right`.
