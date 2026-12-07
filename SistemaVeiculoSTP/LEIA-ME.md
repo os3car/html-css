@@ -6,11 +6,11 @@ O jogador olha para o carro, toca em **Interagir** (o próprio sistema de intera
 
 | Script | Onde vai | O que faz |
 |---|---|---|
-| `MotoristaSTP` | Raiz do Player do STP (onde está o `Character`) | Desliga inputs/movimento/câmera do STP ao entrar, liga de volta ao sair, acha lugar livre para sair |
+| `MotoristaSTP` | Raiz do **prefab** `STP_Player` (onde estão `FPS Player` e `Character Controller`) | Desliga inputs/movimento/câmera do STP ao entrar, esconde braços e arma, liga tudo de volta ao sair, acha lugar livre para sair |
 | `VeiculoSCC` | Raiz do carro (com `SCC_Drivetrain` e `Rigidbody`) | Quem dirige, freio de mão ao estacionar, desvirar, **modo economia** para carros parados |
 | `ControlesDoVeiculo` | Raiz do carro | Lê o Input System (toque, teclado, gamepad) e manda para o SCC |
 | `VeiculoInteragivel` | Filho `Porta` do carro, junto do `Interactable` do STP | Escuta o "Interagir" do STP e põe o jogador no carro |
-| `HUDDoVeiculo` | Objeto da cena sempre ativo (ex.: raiz do Canvas) | Troca o HUD a pé pelo HUD do carro |
+| `HUDDoVeiculo` | Raiz do Canvas do HUD (pode ser no prefab `STP_UI_Player`) | Troca o HUD a pé pelo HUD do carro |
 | `AdaptadorSCC` | Não vai em objeto | Único arquivo que mexe no código do SCC |
 
 Copie a pasta `Scripts` para dentro de `Assets/` (fora de qualquer pasta `Editor`).
@@ -37,24 +37,30 @@ Pode espalhar quantos carros quiser pelo mapa. Os carros ignoram o teclado e o g
 
 ## 3. Cena
 
-- `Tools > BCG > SCC > Add SCC Camera To Scene`. A **SCC_Camera precisa ter um AudioListener**: o do Player é desligado enquanto você dirige.
+- `Tools > BCG > SCC > Add SCC Camera To Scene`. Se ela não tiver **AudioListener**, o `MotoristaSTP` coloca um sozinho (o do Player é desligado enquanto você dirige).
 - (Opcional) `Tools > BCG > SCC > Add SCC Canvas To Scene` para o velocímetro.
 - Não precisa de `SCC_Demo`.
 - A câmera e o painel do SCC são achados sozinhos e só ficam ligados enquanto você dirige.
+- **Só um EventSystem.** O aviso "There are 2 event systems in the scene" quer dizer que há dois: provavelmente um na cena e outro que vem com o `STP_UI_Player`. Apague o da cena e deixe o do STP. O que ficar precisa usar o **Input System UI Input Module** (os `OnScreenStick`/`OnScreenButton` dependem dele).
 
 ## 4. Player do STP
 
-1. Adicione **MotoristaSTP** na raiz do Player.
-2. No menu ⋮ do componente, clique em **Preencher componentes do STP automaticamente** e veja o Console. Os nomes procurados vêm do manual antigo, então na sua versão alguns podem não aparecer. Arraste para a lista, na mão, o que faltar:
-   - os scripts de **input** do Player (andar, olhar, interagir, armas, construir, carregar);
-   - o script que **move** o personagem (o que tem velocidade, pulo e gravidade). Se ele não estiver na lista, aparece um aviso amarelo no Console;
-   - a **Camera** e o **AudioListener** do Player.
-   O `InteractionHandler` não precisa entrar na lista: o `MotoristaSTP` já cuida dele.
-3. `Objetos Desligados Ao Dirigir`: coisas **dentro do Player** que devem sumir, como a UI de interação do STP e o braço/arma, se aparecerem dentro do carro.
+O STP cria o Player e a UI quando o jogo começa (`STP_Player(Clone)` e `STP_UI_Player(Clone)`). Por isso, mexa nos **prefabs**, não nos clones: o que você muda num `(Clone)` durante o Play some quando aperta Stop.
+
+1. Na janela **Project**, abra o prefab `STP_Player` (duplo clique) e adicione **MotoristaSTP** no objeto raiz, o mesmo que tem `FPS Player`, `Character Controller` e `Character Controller Motor`. Salve o prefab.
+2. Não precisa preencher nada. Na primeira vez que você entra num carro, ele procura sozinho:
+   - no Player: `CharacterControllerMotor` (o script que move o personagem), `Camera` e `AudioListener`;
+   - na cena inteira: os scripts de input do STP (classes do STP cujo nome termina em `Input`), inclusive os que ficam no `STP_UI_Player`.
+
+   O Console mostra o que foi achado: `[MotoristaSTP] N componente(s) desligados ao dirigir: ...`. Confira se ali aparecem o motor, a câmera e os inputs de andar, olhar e armas. Se o motor não for achado, aparece um aviso amarelo.
+3. Se faltar algo, arraste para **Componentes Desligados Ao Dirigir** (é somado ao que a busca acha). Se a busca desligar algo que você quer usar dentro do carro (ex.: abrir o inventário), escreva um trecho do nome dele em **Manter Ligados Se O Nome Tiver** (ex.: `Inventory`).
+4. **Esconder Modelo Do Jogador** (ligado): braços e arma somem enquanto você dirige, para não aparecerem dentro do carro.
+5. O `Player Movement Controller`, o `Interaction Handler` e o resto do Player (vida, fome, sede, inventário) ficam como estão. O `MotoristaSTP` cuida do `Interaction Handler` sozinho.
+6. `Objetos Desligados Ao Dirigir` / `Objetos Ligados Ao Dirigir`: só para coisas **dentro do Player**. O HUD da tela é a seção 5, porque fica em outro prefab.
 
 ## 5. HUD do carro (mobile)
 
-No seu Canvas (de preferência **Screen Space - Overlay**, para não depender da câmera do STP, que é desligada ao dirigir), crie um grupo `HUD_Carro` com controles do Input System:
+No Canvas do seu HUD mobile (pode ser dentro do prefab `STP_UI_Player`), crie um grupo `HUD_Carro` com controles do Input System. O ideal é o Canvas em **Screen Space - Overlay**. Se ele estiver em **Screen Space - Camera** usando a câmera do Player, o `MotoristaSTP` passa o Canvas para a câmera do carro enquanto você dirige, para ele não sumir.
 
 | Controle | Componente | Control Path |
 |---|---|---|
@@ -69,7 +75,7 @@ No seu Canvas (de preferência **Screen Space - Overlay**, para não depender da
 
 Os botões podem usar o seu `ControleEditavel` para o jogador mover e redimensionar, igual ao HUD a pé.
 
-Depois adicione **HUDDoVeiculo** na raiz do Canvas: `HUD A Pe` = o grupo dos controles de andar, `HUD Do Carro` = `HUD_Carro`. Para mostrar "Diminua a velocidade para sair", ligue o evento `Ao Recusar Saida` no seu aviso.
+Depois adicione **HUDDoVeiculo** na raiz do Canvas (no prefab, se o Canvas for do `STP_UI_Player`): `HUD A Pe` = o grupo dos controles de andar, `HUD Do Carro` = `HUD_Carro`. Ele acha o jogador sozinho, então funciona mesmo com o Player criado em tempo de execução. Para mostrar "Diminua a velocidade para sair", ligue o evento `Ao Recusar Saida` no seu aviso.
 
 No editor, dá para testar com teclado: **WASD/setas**, **Espaço** (freio de mão), **F** (sair), **R** (desvirar).
 
@@ -80,11 +86,11 @@ No editor, dá para testar com teclado: **WASD/setas**, **Espaço** (freio de m�
 - **Suavização** do volante e dos pedais: é a do `SCC_InputProcessor` (`Smooth Inputs` / `Smoothing Factor`, padrão 5 = 0,2 s até o fim). Para botões de toque, deixe `Smooth Inputs` ligado.
 - Falta conferir só o campo `car` do `SCC_Dashboard` (velocímetro). Se der erro de compilação, ele vai estar no `AdaptadorSCC.cs`.
 
-**Lado do personagem: interação conferida com o código do STP** (`Interactable`, `IInteractable`, `InteractionHandler`). O resto ainda vem do manual:
-1. **Nomes das classes do STP** no preenchimento automático (veja o Console e o passo 4).
-2. **Botão que dispara algo do STP junto** (ex.: "Sair" abrindo o inventário): adicione o componente de input do STP que reagiu à lista `Componentes Desligados Ao Dirigir`.
-3. **Morte dentro do carro**: chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador "preso" no carro.
-4. Ao sair, a câmera do STP pode voltar olhando para onde você olhava antes de entrar, porque o look handler guarda o ângulo dele.
+**Lado do personagem: interação conferida com o código do STP** (`Interactable`, `IInteractable`, `InteractionHandler`), e o script de movimento (`CharacterControllerMotor`) conferido pelo print do Inspector. Ainda falta conferir:
+1. **Inputs**: os scripts de input não apareciam nos prints, então eles são achados pela regra "classe do STP terminada em `Input`". Veja a lista no Console na primeira vez que entrar num carro. Se um botão do HUD do carro disparar algo do STP junto (ex.: "Sair" abrindo o inventário), arraste o input do STP que reagiu para `Componentes Desligados Ao Dirigir`.
+2. **Morte dentro do carro**: chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador "preso" no carro.
+3. Ao sair, a câmera do STP pode voltar olhando para onde você olhava antes de entrar, porque o look handler guarda o ângulo dele.
+4. Se a arma ou os braços reaparecerem dentro do carro (o STP às vezes religa o modelo sozinho), me mande o nome do componente que fez isso.
 
 ## Desempenho no celular
 

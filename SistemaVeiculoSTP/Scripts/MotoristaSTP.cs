@@ -4,11 +4,11 @@ using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
-/// Vai no objeto RAIZ do Player do STP (o mesmo que tem o componente "Character").
+/// Vai no objeto RAIZ do PREFAB do Player do STP (o que tem "FPS Player" e "Character Controller").
 ///
-/// Ao entrar no carro: desliga os inputs/movimento do STP, os colliders do jogador,
-/// a câmera e o HUD a pé; liga a câmera e o HUD do carro; e faz o jogador (invisível)
-/// acompanhar o assento. Ao sair: acha um lugar livre ao lado do carro e desfaz tudo.
+/// Ao entrar no carro: encerra a interação, desliga o motor de movimento, os inputs, a câmera
+/// e os colliders do jogador, esconde braços/arma, e liga a câmera do carro. O jogador
+/// (invisível) acompanha o assento. Ao sair: acha um lugar livre ao lado do carro e desfaz tudo.
 ///
 /// O jogador NÃO é desativado inteiro: fome, sede, vida etc. do STP continuam rodando.
 /// </summary>
@@ -16,26 +16,34 @@ using UnityEngine.Events;
 public class MotoristaSTP : MonoBehaviour
 {
     [Header("Componentes desligados enquanto dirige")]
-    [Tooltip("Inputs do STP, o script que move o personagem, Camera e AudioListener do jogador. " +
-             "Se a lista ficar vazia, é preenchida sozinha pelos nomes abaixo (veja o Console). " +
-             "O InteractionHandler NÃO precisa estar aqui: ele é tratado à parte.")]
+    [Tooltip("Na primeira vez que o jogador entra num carro, procura no Player o motor de movimento, a câmera e o AudioListener, " +
+             "e na cena os inputs do STP (inclusive os da UI do Player). A lista do que foi achado sai no Console.")]
+    [SerializeField] private bool procurarAutomaticamente = true;
+
+    [Tooltip("Nomes exatos de classe procurados no Player e nos filhos.")]
+    [SerializeField] private string[] nomesExatos = { "CharacterControllerMotor", "Camera", "AudioListener" };
+
+    [Tooltip("Também procura todo script do STP (namespace PolymindGames) cujo nome termina em \"Input\".")]
+    [SerializeField] private bool incluirInputsDoSTP = true;
+
+    [Tooltip("O que a busca automática achar com algum destes trechos no nome continua ligado enquanto dirige " +
+             "(ex.: \"Inventory\" para poder abrir o inventário dentro do carro).")]
+    [SerializeField] private string[] manterLigadosSeONomeTiver = { "Pause" };
+
+    [Tooltip("Componentes a mais para desligar (opcional). Somados aos achados pela busca automática. " +
+             "O InteractionHandler não precisa estar aqui: ele é tratado à parte.")]
     [SerializeField] private List<Behaviour> componentesDesligadosAoDirigir = new List<Behaviour>();
 
-    [Tooltip("Nomes de classe procurados no preenchimento automático (no Player e nos filhos).")]
-    [SerializeField] private string[] nomesParaPreencherAutomaticamente =
-    {
-        "PlayerMovementInput", "PlayerLookInput", "PlayerInteractionInput", "PlayerWieldablesInput",
-        "PlayerBuildingInput", "PlayerObjectCarryInput", "CharacterMotor", "CharacterMover",
-        "Camera", "AudioListener",
-    };
+    [Header("Modelo")]
+    [Tooltip("Esconde os Renderers do Player (braços, arma na mão) enquanto dirige, para não aparecerem dentro do carro.")]
+    [SerializeField] private bool esconderModeloDoJogador = true;
 
-    [Header("Objetos")]
-    [Tooltip("HUD a pé (analógico de andar, pular, atirar, inventário...), UI de interação do STP, braços/arma se aparecerem dentro do carro.")]
+    [Header("Objetos (dentro do Player)")]
+    [Tooltip("Coisas do próprio Player que devem sumir ao dirigir. O HUD da tela vai no HUDDoVeiculo.")]
     [SerializeField] private GameObject[] objetosDesligadosAoDirigir;
-    [Tooltip("HUD do carro (volante/setas, pedais, freio de mão, sair, desvirar).")]
     [SerializeField] private GameObject[] objetosLigadosAoDirigir;
 
-    [Header("SCC (opcional: são ligados/desligados sozinhos)")]
+    [Header("SCC (se ficarem vazios, são achados na cena)")]
     [SerializeField] private SCC_Camera cameraDoCarro;
     [SerializeField] private SCC_Dashboard painelDoCarro;
 
@@ -50,8 +58,8 @@ public class MotoristaSTP : MonoBehaviour
     [Tooltip("Recebe o motivo (ex.: \"Diminua a velocidade para sair\"). Use para mostrar um aviso na tela.")]
     public UnityEvent<string> aoRecusarSaida;
 
-    // Eventos estáticos: para objetos da CENA (ex.: HUDDoVeiculo) que não conseguem
-    // referenciar o Player quando ele é criado em tempo de execução pelo STP.
+    // Eventos estáticos: para objetos que não conseguem referenciar o Player, porque o STP
+    // cria o Player e a UI em tempo de execução (STP_Player(Clone), STP_UI_Player(Clone)).
     public static event System.Action<MotoristaSTP> AoEntrarEmVeiculo;
     public static event System.Action<MotoristaSTP> AoSairDeVeiculo;
     public static event System.Action<MotoristaSTP, string> AoRecusarSaidaDeVeiculo;
@@ -62,33 +70,32 @@ public class MotoristaSTP : MonoBehaviour
     private CharacterController controlador;
     private InteractionHandler manipuladorDeInteracao;
     private bool interacaoEstavaLigada;
+    private bool listaMontada;
+
+    private readonly List<Behaviour> componentesParaDesligar = new List<Behaviour>();
     private readonly List<Behaviour> componentesQueEstavamLigados = new List<Behaviour>();
     private readonly List<Collider> collidersDesligados = new List<Collider>();
+    private readonly List<Renderer> renderersEscondidos = new List<Renderer>();
+    private readonly List<Canvas> canvasesTrocados = new List<Canvas>();
+    private readonly List<Camera> camerasOriginaisDosCanvases = new List<Camera>();
     private readonly List<Collider> bufferColliders = new List<Collider>();
+    private readonly List<Renderer> bufferRenderers = new List<Renderer>();
 
     private void Awake()
     {
         controlador = GetComponentInChildren<CharacterController>(true);
         manipuladorDeInteracao = GetComponentInChildren<InteractionHandler>(true);
-        if (componentesDesligadosAoDirigir.Count == 0) PreencherAutomaticamente();
-        AvisarSeFaltarScriptDeMovimento();
 
-        // Se o Player for um prefab (sem acesso à cena), acha a câmera e o painel do SCC sozinho.
         if (cameraDoCarro == null) cameraDoCarro = AcharNaCena<SCC_Camera>();
         if (painelDoCarro == null) painelDoCarro = AcharNaCena<SCC_Dashboard>();
+
+        // O AudioListener do Player é desligado ao dirigir: a câmera do carro precisa de um.
+        if (cameraDoCarro != null && cameraDoCarro.GetComponent<AudioListener>() == null)
+            cameraDoCarro.gameObject.AddComponent<AudioListener>();
 
         // Estado inicial: a pé.
         DefinirAtivos(objetosLigadosAoDirigir, false);
         DefinirObjetosDoSCC(false);
-    }
-
-    private static T AcharNaCena<T>() where T : Object
-    {
-#if UNITY_2022_2_OR_NEWER
-        return FindFirstObjectByType<T>(FindObjectsInactive.Include);
-#else
-        return FindObjectOfType<T>(true);
-#endif
     }
 
     private void LateUpdate()
@@ -102,6 +109,9 @@ public class MotoristaSTP : MonoBehaviour
     {
         if (veiculo == null || EstaDirigindo || veiculo.EstaSendoDirigido) return false;
 
+        // Na primeira vez (a UI do Player já existe), monta a lista do que desligar.
+        if (!listaMontada) MontarLista(true);
+
         VeiculoAtual = veiculo;
         DesligarModoAPe();
 
@@ -110,6 +120,7 @@ public class MotoristaSTP : MonoBehaviour
         DefinirAtivos(objetosDesligadosAoDirigir, false);
         DefinirAtivos(objetosLigadosAoDirigir, true);
         DefinirObjetosDoSCC(true);
+        TrocarCameraDosCanvases();
 
         veiculo.AssumirControle(this);
         SeguirAssento();
@@ -161,6 +172,7 @@ public class MotoristaSTP : MonoBehaviour
         transform.SetPositionAndRotation(pe + Vector3.up * (0.05f - baseDoCorpo), rotacao);
         Physics.SyncTransforms();
 
+        RestaurarCameraDosCanvases();
         DefinirObjetosDoSCC(false);
         DefinirAtivos(objetosLigadosAoDirigir, false);
         DefinirAtivos(objetosDesligadosAoDirigir, true);
@@ -171,19 +183,7 @@ public class MotoristaSTP : MonoBehaviour
         return true;
     }
 
-    // ---------------------------------------------------------------- interno
-
-    private void RecusarSaida(string motivo)
-    {
-        aoRecusarSaida?.Invoke(motivo);
-        AoRecusarSaidaDeVeiculo?.Invoke(this, motivo);
-    }
-
-    private void SeguirAssento()
-    {
-        Transform assento = VeiculoAtual.AssentoMotorista;
-        transform.SetPositionAndRotation(assento.position, Quaternion.Euler(0f, assento.eulerAngles.y, 0f));
-    }
+    // ---------------------------------------------------------------- liga/desliga
 
     private void DesligarModoAPe()
     {
@@ -198,7 +198,7 @@ public class MotoristaSTP : MonoBehaviour
         }
 
         componentesQueEstavamLigados.Clear();
-        foreach (Behaviour componente in componentesDesligadosAoDirigir)
+        foreach (Behaviour componente in componentesParaDesligar)
         {
             if (componente == null || !componente.enabled) continue;
             componentesQueEstavamLigados.Add(componente);
@@ -214,10 +214,25 @@ public class MotoristaSTP : MonoBehaviour
             collidersDesligados.Add(colisor);
             colisor.enabled = false;
         }
+
+        renderersEscondidos.Clear();
+        if (esconderModeloDoJogador)
+        {
+            GetComponentsInChildren(false, bufferRenderers);
+            foreach (Renderer modelo in bufferRenderers)
+            {
+                if (!modelo.enabled) continue;
+                renderersEscondidos.Add(modelo);
+                modelo.enabled = false;
+            }
+        }
     }
 
     private void LigarModoAPe()
     {
+        foreach (Renderer modelo in renderersEscondidos) if (modelo != null) modelo.enabled = true;
+        renderersEscondidos.Clear();
+
         foreach (Collider colisor in collidersDesligados) if (colisor != null) colisor.enabled = true;
         collidersDesligados.Clear();
 
@@ -228,20 +243,121 @@ public class MotoristaSTP : MonoBehaviour
             manipuladorDeInteracao.InteractionEnabled = true;
     }
 
-    private void AvisarSeFaltarScriptDeMovimento()
+    /// <summary>
+    /// Canvas em "Screen Space - Camera" usando a câmera do Player some quando ela é desligada.
+    /// Enquanto dirige, eles passam a usar a câmera do carro.
+    /// </summary>
+    private void TrocarCameraDosCanvases()
     {
-        if (controlador == null) return;
-        foreach (Behaviour componente in componentesDesligadosAoDirigir)
+        canvasesTrocados.Clear();
+        camerasOriginaisDosCanvases.Clear();
+        Camera cameraNova = cameraDoCarro != null ? cameraDoCarro.GetComponent<Camera>() : null;
+        if (cameraNova == null) return;
+
+        foreach (Canvas canvas in AcharTodosNaCena<Canvas>())
         {
-            if (componente == null) continue;
-            string nome = componente.GetType().Name;
-            if (nome.Contains("Motor") || nome.Contains("Mover")) return;
+            if (canvas.renderMode != RenderMode.ScreenSpaceCamera || canvas.worldCamera == null) continue;
+            if (!componentesQueEstavamLigados.Contains(canvas.worldCamera)) continue;
+            canvasesTrocados.Add(canvas);
+            camerasOriginaisDosCanvases.Add(canvas.worldCamera);
+            canvas.worldCamera = cameraNova;
+        }
+    }
+
+    private void RestaurarCameraDosCanvases()
+    {
+        for (int i = 0; i < canvasesTrocados.Count; i++)
+            if (canvasesTrocados[i] != null) canvasesTrocados[i].worldCamera = camerasOriginaisDosCanvases[i];
+        canvasesTrocados.Clear();
+        camerasOriginaisDosCanvases.Clear();
+    }
+
+    // ---------------------------------------------------------------- lista automática
+
+    /// <summary>
+    /// Mostra no Console o que vai ser desligado. Funciona melhor no Play, com o Player e a
+    /// UI do Player já criados (fora do Play, os inputs da UI não aparecem).
+    /// </summary>
+    [ContextMenu("Mostrar no Console o que será desligado")]
+    private void MostrarLista() => MontarLista(false);
+
+    private void MontarLista(bool guardar)
+    {
+        var lista = new List<Behaviour>();
+        foreach (Behaviour componente in componentesDesligadosAoDirigir)
+            if (componente != null && componente != this && !lista.Contains(componente)) lista.Add(componente);
+
+        if (procurarAutomaticamente)
+        {
+            foreach (Behaviour componente in GetComponentsInChildren<Behaviour>(true))
+                if (DeveDesligar(componente) && !lista.Contains(componente)) lista.Add(componente);
+
+            // Os inputs do STP podem estar na UI do Player, que é outro objeto criado pelo STP.
+            if (incluirInputsDoSTP && Application.isPlaying)
+            {
+                foreach (MonoBehaviour componente in AcharTodosNaCena<MonoBehaviour>())
+                    if (EhInputDoSTP(componente) && !Manter(componente) && !lista.Contains(componente)) lista.Add(componente);
+            }
         }
 
-        // Se o script que move o personagem continuar ligado com o CharacterController
-        // desligado, ele acumula gravidade e o jogador pode cair "com tudo" ao sair do carro.
-        Debug.LogWarning("[MotoristaSTP] Não achei o script que move o personagem (o que tem velocidade, " +
-                         "pulo e gravidade). Arraste-o para 'Componentes Desligados Ao Dirigir'.", this);
+        var nomes = new List<string>();
+        foreach (Behaviour componente in lista)
+            nomes.Add($"{componente.GetType().Name} ({componente.gameObject.name})");
+        Debug.Log($"[MotoristaSTP] {nomes.Count} componente(s) desligados ao dirigir: {string.Join(", ", nomes)}", this);
+
+        bool temMotor = false;
+        foreach (Behaviour componente in lista)
+            if (componente.GetType().Name.Contains("Motor")) temMotor = true;
+        if (!temMotor && controlador != null)
+        {
+            // Se o motor continuar ligado com o CharacterController desligado, ele acumula
+            // gravidade e o jogador pode cair "com tudo" ao sair do carro.
+            Debug.LogWarning("[MotoristaSTP] O 'Character Controller Motor' não foi achado. " +
+                             "Arraste-o para a lista 'Componentes Desligados Ao Dirigir'.", this);
+        }
+
+        if (!guardar) return;
+        componentesParaDesligar.Clear();
+        componentesParaDesligar.AddRange(lista);
+        listaMontada = true;
+    }
+
+    private bool DeveDesligar(Behaviour componente)
+    {
+        if (componente == null || componente == this || Manter(componente)) return false;
+        return System.Array.IndexOf(nomesExatos, componente.GetType().Name) >= 0
+               || EhInputDoSTP(componente);
+    }
+
+    private bool EhInputDoSTP(Behaviour componente)
+    {
+        if (!incluirInputsDoSTP || componente == null) return false;
+        System.Type tipo = componente.GetType();
+        return tipo.Namespace != null
+               && tipo.Namespace.StartsWith("PolymindGames", System.StringComparison.Ordinal)
+               && tipo.Name.EndsWith("Input", System.StringComparison.Ordinal);
+    }
+
+    private bool Manter(Behaviour componente)
+    {
+        string nome = componente.GetType().Name;
+        foreach (string trecho in manterLigadosSeONomeTiver)
+            if (!string.IsNullOrEmpty(trecho) && nome.Contains(trecho)) return true;
+        return false;
+    }
+
+    // ---------------------------------------------------------------- utilidades
+
+    private void RecusarSaida(string motivo)
+    {
+        aoRecusarSaida?.Invoke(motivo);
+        AoRecusarSaidaDeVeiculo?.Invoke(this, motivo);
+    }
+
+    private void SeguirAssento()
+    {
+        Transform assento = VeiculoAtual.AssentoMotorista;
+        transform.SetPositionAndRotation(assento.position, Quaternion.Euler(0f, assento.eulerAngles.y, 0f));
     }
 
     private void DefinirObjetosDoSCC(bool ativo)
@@ -257,23 +373,25 @@ public class MotoristaSTP : MonoBehaviour
         foreach (GameObject objeto in objetos) if (objeto != null) objeto.SetActive(ativo);
     }
 
-    [ContextMenu("Preencher componentes do STP automaticamente")]
-    private void PreencherAutomaticamente()
+    // O Unity 6.6 marcou FindFirstObjectByType e os FindObjectsByType com FindObjectsSortMode
+    // como obsoletos. Aqui fica a versão certa para cada Unity.
+    private static T AcharNaCena<T>() where T : Object
     {
-        componentesDesligadosAoDirigir.Clear();
-        var encontrados = new List<string>();
-        foreach (Behaviour componente in GetComponentsInChildren<Behaviour>(true))
-        {
-            if (componente == null || componente == this) continue;
-            string nome = componente.GetType().Name;
-            if (System.Array.IndexOf(nomesParaPreencherAutomaticamente, nome) < 0) continue;
-            componentesDesligadosAoDirigir.Add(componente);
-            encontrados.Add($"{nome} ({componente.gameObject.name})");
-        }
+#if UNITY_2022_2_OR_NEWER
+        return FindAnyObjectByType<T>(FindObjectsInactive.Include);
+#else
+        return FindObjectOfType<T>(true);
+#endif
+    }
 
-        Debug.Log($"[MotoristaSTP] {encontrados.Count} componente(s) serão desligados ao dirigir: {string.Join(", ", encontrados)}", this);
-#if UNITY_EDITOR
-        if (!Application.isPlaying) UnityEditor.EditorUtility.SetDirty(this);
+    private static T[] AcharTodosNaCena<T>() where T : Object
+    {
+#if UNITY_6000_6_OR_NEWER
+        return FindObjectsByType<T>(FindObjectsInactive.Include);
+#elif UNITY_2022_2_OR_NEWER
+        return FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+#else
+        return FindObjectsOfType<T>(true);
 #endif
     }
 }
