@@ -10,28 +10,35 @@ using UnityEngine.InputSystem;
 /// ENTRAR: o jogador olha para a porta do carro e usa o Interagir do próprio STP
 ///         (quem chama é o VeiculoInteragivel, na porta).
 /// DIRIGINDO: desliga o movimento, os inputs, a câmera e os colliders do personagem, esconde
-///         braços e arma, liga a câmera do carro e guia o carro com as AÇÕES DO INPUT DO STP
-///         escolhidas em "Controles do carro". Nenhum input novo é criado.
-/// SAIR: a ação "Sair" (pode ser o próprio Interagir do STP) ou o botão Sair do CanvasDoCarro.
+///         braços e arma e liga a câmera do carro. Troca de mapa no input do STP: o mapa do
+///         personagem a pé (Gameplay) desliga e o mapa "Carro" liga, como o STP faz com o
+///         Inventory. O carro é guiado só pelas ações do mapa Carro: o joystick de andar do STP
+///         não mexe no carro.
+/// SAIR: a ação "Sair" do mapa Carro ou o botão Sair do CanvasDoCarro. Os mapas voltam como estavam.
 ///
 /// A vida, a fome, a sede etc. do STP continuam rodando enquanto dirige.
 /// </summary>
 [DisallowMultipleComponent]
 public class MotoristaSTP : MonoBehaviour
 {
-    [Header("Controles do carro (ações do input do STP)")]
-    [Tooltip("Virar. Uma ação de eixo, ou a ação de andar do STP (Vector2): usa esquerda/direita.")]
+    [Header("Controles do carro (ações do mapa \"Carro\" do input do STP)")]
+    [Tooltip("Ação \"Carro/Direcao\" (Value / Axis): -1 = esquerda, +1 = direita.")]
     [SerializeField] private InputActionReference direcao;
-    [Tooltip("Acelerar. Uma ação de botão/eixo, ou a ação de andar do STP (Vector2): usa o 'para frente'.")]
+    [Tooltip("Ação \"Carro/Acelerar\" (Value / Axis): de 0 a 1.")]
     [SerializeField] private InputActionReference acelerar;
-    [Tooltip("Frear (segurar com o carro parado = ré). Uma ação de botão/eixo, ou a ação de andar do STP (Vector2): usa o 'para trás'.")]
+    [Tooltip("Ação \"Carro/Frear\" (Value / Axis): de 0 a 1. Segurando com o carro parado, dá ré.")]
     [SerializeField] private InputActionReference frear;
-    [Tooltip("Freio de mão. Uma ação de botão (ex.: a de pular do STP).")]
+    [Tooltip("Ação \"Carro/FreioDeMao\" (Button).")]
     [SerializeField] private InputActionReference freioDeMao;
-    [Tooltip("Sair do carro. Pode ser a ação de interagir do STP, a mesma usada para entrar.")]
+    [Tooltip("Ação \"Carro/Sair\" (Button).")]
     [SerializeField] private InputActionReference sair;
-    [Tooltip("Desvirar o carro capotado (opcional).")]
+    [Tooltip("Ação \"Carro/Desvirar\" (Button). Opcional: desvira o carro capotado.")]
     [SerializeField] private InputActionReference desvirar;
+
+    [Tooltip("Mapas do input do STP que ficam DESLIGADOS enquanto o jogador dirige e voltam ao sair. " +
+             "\"Gameplay\" é o do personagem a pé (andar, pular, interagir). " +
+             "Não coloque o \"UI\": os botões da tela dependem dele.")]
+    [SerializeField] private string[] mapasDesligadosAoDirigir = { "Gameplay" };
     [Tooltip("Tempo (s) depois de entrar ou sair em que entrar e sair ficam bloqueados, para o mesmo toque não fazer as duas coisas.")]
     [SerializeField, Min(0f)] private float atrasoEntreEntrarESair = 0.5f;
 
@@ -46,7 +53,8 @@ public class MotoristaSTP : MonoBehaviour
     [Tooltip("Também procura todo script do STP (namespace PolymindGames) cujo nome termina em \"Input\".")]
     [SerializeField] private bool incluirInputsDoSTP = true;
 
-    [Tooltip("O que a busca automática achar com algum destes trechos no nome continua ligado enquanto dirige.")]
+    [Tooltip("Scripts achados pela busca automática e ações dos mapas desligados que tiverem algum destes " +
+             "trechos no nome continuam ligados enquanto dirige.")]
     [SerializeField] private string[] manterLigadosSeONomeTiver = { "Pause" };
 
     [Tooltip("Componentes a mais para desligar (opcional). Somados aos achados pela busca automática. " +
@@ -93,6 +101,7 @@ public class MotoristaSTP : MonoBehaviour
 
     private readonly SCC_Inputs comandos = new SCC_Inputs();
     private readonly List<InputAction> acoesLigadasPorMim = new List<InputAction>();
+    private readonly List<InputAction> acoesDoPersonagemDesligadas = new List<InputAction>();
     private readonly List<Behaviour> componentesParaDesligar = new List<Behaviour>();
     private readonly List<Behaviour> componentesQueEstavamLigados = new List<Behaviour>();
     private readonly List<Collider> collidersDesligados = new List<Collider>();
@@ -113,6 +122,19 @@ public class MotoristaSTP : MonoBehaviour
             cameraDoCarro.gameObject.AddComponent<AudioListener>();
 
         DefinirObjetosDoSCC(false); // a pé
+    }
+
+    private void OnEnable()
+    {
+        if (EstaDirigindo) LigarControlesDoCarro();
+    }
+
+    private void OnDisable()
+    {
+        // O input do STP é um asset do projeto: o estado dos mapas continua depois que este
+        // Player some. Se ele for desligado ou destruído dirigindo (troca de cena, Stop), o
+        // mapa Gameplay volta a ficar ligado para o próximo Player.
+        DesligarControlesDoCarro();
     }
 
     private void Update()
@@ -138,8 +160,8 @@ public class MotoristaSTP : MonoBehaviour
         VeiculoAtual = veiculo;
         horaDaUltimaTroca = Time.time;
 
-        DesligarModoAPe();          // primeiro desliga os inputs do STP...
-        LigarControlesDoCarro();    // ...depois liga as ações que o carro usa
+        DesligarModoAPe();          // primeiro desliga os scripts do personagem...
+        LigarControlesDoCarro();    // ...depois troca o mapa Gameplay pelo mapa Carro
 
         AdaptadorSCC.DefinirAlvoDaCamera(cameraDoCarro, veiculo.transform);
         AdaptadorSCC.DefinirCarroDoPainel(painelDoCarro, veiculo.Drivetrain);
@@ -215,44 +237,121 @@ public class MotoristaSTP : MonoBehaviour
         Physics.SyncTransforms();
 
         DefinirObjetosDoSCC(false);
-        DesligarControlesDoCarro(); // primeiro devolve as ações como estavam...
-        LigarModoAPe();             // ...depois religa os inputs do STP (e o CharacterController, já na posição nova)
+        DesligarControlesDoCarro(); // primeiro desliga o mapa Carro e devolve o Gameplay...
+        LigarModoAPe();             // ...depois religa os scripts do personagem (e o CharacterController, já na posição nova)
 
         aoSairDoVeiculo?.Invoke();
         AoSairDeVeiculo?.Invoke(this);
         return true;
     }
 
-    // ---------------------------------------------------------------- ações do input do STP
+    // ---------------------------------------------------------------- troca de mapa no input do STP
 
     /// <summary>
-    /// Os scripts de input do STP podem desligar as próprias ações quando são desligados.
-    /// Aqui ligamos as ações que o carro usa e guardamos quais estavam desligadas, para
-    /// devolvê-las do mesmo jeito ao sair.
+    /// Ao entrar: desliga os mapas do personagem a pé (Gameplay) e liga o mapa do carro inteiro.
+    /// Guarda só o que ele mesmo mudou, para devolver tudo igual ao sair.
     /// </summary>
     private void LigarControlesDoCarro()
     {
-        acoesLigadasPorMim.Clear();
-        LigarSePrecisar(direcao);
-        LigarSePrecisar(acelerar);
-        LigarSePrecisar(frear);
-        LigarSePrecisar(freioDeMao);
-        LigarSePrecisar(sair);
-        LigarSePrecisar(desvirar);
+        DesligarControlesDoCarro(); // nunca troca duas vezes por cima
+
+        InputActionReference[] campos = CamposDoCarro();
+        InputActionAsset input = InputDosCampos(campos);
+        if (input == null)
+        {
+            Debug.LogWarning("[MotoristaSTP] Os campos de 'Controles do carro' estão vazios. " +
+                             "Arraste neles as ações do mapa Carro do input do STP.", this);
+            return;
+        }
+
+        // 1) Desliga o mapa do personagem a pé.
+        foreach (string nome in mapasDesligadosAoDirigir)
+        {
+            if (string.IsNullOrEmpty(nome)) continue;
+            InputActionMap mapa = input.FindActionMap(nome);
+            if (mapa == null)
+            {
+                Debug.LogWarning($"[MotoristaSTP] Não achei o mapa \"{nome}\" em {input.name}. " +
+                                 "Confira os nomes em 'Mapas Desligados Ao Dirigir'.", this);
+                continue;
+            }
+            if (CarroUsaOMapa(campos, mapa)) continue; // o aviso sai no passo 2
+
+            foreach (InputAction acao in mapa.actions)
+            {
+                if (!acao.enabled || Manter(acao.name)) continue;
+                acao.Disable();
+                acoesDoPersonagemDesligadas.Add(acao);
+            }
+        }
+
+        // 2) Liga o mapa do carro inteiro: uma ação nova que você criar nele (buzina, farol...)
+        //    também fica ligada só enquanto o jogador dirige.
+        foreach (InputActionReference campo in campos)
+        {
+            InputAction acao = Acao(campo);
+            if (acao == null) continue;
+
+            InputActionMap mapa = acao.actionMap;
+            if (mapa != null && EhMapaDoPersonagem(mapa))
+            {
+                Debug.LogWarning($"[MotoristaSTP] \"{campo.name}\" é do mapa {mapa.name}, o do personagem a pé. " +
+                                 "Use as ações do mapa Carro.", this);
+                LigarSePrecisar(acao);
+                continue;
+            }
+
+            if (mapa == null) LigarSePrecisar(acao);
+            else foreach (InputAction doMapa in mapa.actions) LigarSePrecisar(doMapa);
+        }
     }
 
-    private void LigarSePrecisar(InputActionReference referencia)
+    private void LigarSePrecisar(InputAction acao)
     {
-        InputAction acao = Acao(referencia);
         if (acao == null || acao.enabled) return;
         acao.Enable();
         acoesLigadasPorMim.Add(acao);
     }
 
+    /// <summary>Ao sair: desliga o mapa Carro e religa o que estava ligado no Gameplay.</summary>
     private void DesligarControlesDoCarro()
     {
         foreach (InputAction acao in acoesLigadasPorMim) if (acao != null) acao.Disable();
         acoesLigadasPorMim.Clear();
+
+        foreach (InputAction acao in acoesDoPersonagemDesligadas) if (acao != null) acao.Enable();
+        acoesDoPersonagemDesligadas.Clear();
+    }
+
+    private InputActionReference[] CamposDoCarro() =>
+        new[] { direcao, acelerar, frear, freioDeMao, sair, desvirar };
+
+    private static InputActionAsset InputDosCampos(InputActionReference[] campos)
+    {
+        foreach (InputActionReference campo in campos)
+        {
+            InputAction acao = Acao(campo);
+            if (acao != null && acao.actionMap != null && acao.actionMap.asset != null)
+                return acao.actionMap.asset;
+        }
+        return null;
+    }
+
+    private static bool CarroUsaOMapa(InputActionReference[] campos, InputActionMap mapa)
+    {
+        foreach (InputActionReference campo in campos)
+        {
+            InputAction acao = Acao(campo);
+            if (acao != null && acao.actionMap == mapa) return true;
+        }
+        return false;
+    }
+
+    private bool EhMapaDoPersonagem(InputActionMap mapa)
+    {
+        foreach (string nome in mapasDesligadosAoDirigir)
+            if (string.Equals(nome, mapa.name, System.StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private static InputAction Acao(InputActionReference referencia) => referencia != null ? referencia.action : null;
@@ -427,9 +526,10 @@ public class MotoristaSTP : MonoBehaviour
                && tipo.Name.EndsWith("Input", System.StringComparison.Ordinal);
     }
 
-    private bool Manter(Behaviour componente)
+    private bool Manter(Behaviour componente) => Manter(componente.GetType().Name);
+
+    private bool Manter(string nome)
     {
-        string nome = componente.GetType().Name;
         foreach (string trecho in manterLigadosSeONomeTiver)
             if (!string.IsNullOrEmpty(trecho) && nome.Contains(trecho)) return true;
         return false;

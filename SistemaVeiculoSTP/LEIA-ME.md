@@ -1,12 +1,19 @@
 # Sistema de veículo: STP + Simple Car Controller (mobile)
 
-O jogador olha para a porta do carro e usa o **Interagir do próprio STP** para entrar. Dentro do carro, a UI do STP some e aparece o **Canvas do carro**. O carro é guiado pelas **ações do input do STP**, sem nenhum input novo. Ao sair, a UI do STP volta. A vida, a fome e a sede do STP continuam rodando enquanto ele dirige.
+O jogador olha para a porta do carro e usa o **Interagir do próprio STP** para entrar.
+
+O carro tem o **seu próprio mapa de controles, `Carro`**, criado dentro do input do STP (`FPS_InputActions`), ao lado dos mapas `Gameplay`, `UI` e `Inventory`.
+
+- **Ao entrar:** o mapa `Gameplay` (o do personagem a pé) desliga e o mapa `Carro` liga. A UI do STP some e aparece o **Canvas do carro**, com os botões dele.
+- **Ao sair:** tudo volta como estava.
+
+O joystick de andar do STP nunca mexe no carro, e os botões do carro nunca mexem no personagem. A vida, a fome e a sede do STP continuam rodando enquanto ele dirige.
 
 ## Os arquivos
 
 | Script | Onde vai | O que faz |
 |---|---|---|
-| `MotoristaSTP` | Raiz do **prefab** `STP_Player` | Entra e sai do carro, desliga o personagem do STP enquanto dirige e guia o carro com as ações do input do STP |
+| `MotoristaSTP` | Raiz do **prefab** `STP_Player` | Entra e sai do carro, desliga o personagem do STP, troca o mapa `Gameplay` pelo mapa `Carro` e guia o carro com as ações do `Carro` |
 | `CanvasDoCarro` | Raiz do **Canvas novo do carro** | A pé fica oculto. Ao entrar, oculta o canvas do player e se mostra; ao sair, faz o contrário |
 | `VeiculoSCC` | Raiz de cada carro (com `SCC_Drivetrain` e `Rigidbody`) | Quem dirige, freio de mão ao estacionar, desvirar, modo economia |
 | `VeiculoInteragivel` | Filho `Porta` do carro, junto do `Interactable` do STP | Quando o jogador interage com a porta, põe ele no carro |
@@ -14,7 +21,10 @@ O jogador olha para a porta do carro e usa o **Interagir do próprio STP** para 
 
 Coloque os 5 arquivos **juntos na mesma pasta** dentro de `Assets/`, fora das pastas do STP e do SCC e fora de qualquer pasta `Editor`.
 
-> **Se você tinha a versão anterior**, apague estes arquivos do projeto: `InputDoVeiculo.cs`, `HUDDoVeiculo.cs`, `ControlesDoVeiculo.cs` e `ControlesDoVeiculo.inputactions`. Eles não existem mais. Se algum componente ficar como *Missing Script* num prefab, remova o componente.
+> **Se você tinha a versão anterior:**
+> - Apague do projeto os arquivos `InputDoVeiculo.cs`, `HUDDoVeiculo.cs`, `ControlesDoVeiculo.cs` e `ControlesDoVeiculo.inputactions`. Eles não existem mais.
+> - Se algum componente ficar como *Missing Script* num prefab, remova o componente.
+> - Se você já tinha posto ações do `Gameplay` (Move, Jump, Interact) nos campos do `MotoristaSTP`, troque-as pelas do mapa `Carro` (seção 3).
 
 ## 1. O carro (faça uma vez e salve como prefab)
 
@@ -28,42 +38,65 @@ Coloque os 5 arquivos **juntos na mesma pasta** dentro de `Assets/`, fora das pa
    - Não coloque o `Interactable` na carroceria: ele trocaria a layer da carroceria inteira.
 4. Na Collision Matrix, confira se a layer do carro colide com o chão e com a layer do Player.
 
-## 2. O Player (prefab `STP_Player`)
+Todos os carros usam o mesmo mapa `Carro` e o mesmo Canvas do carro: em cada carro novo, basta repetir esta seção.
+
+## 2. O mapa `Carro` no input do STP
+
+1. Na janela Project, dê dois cliques no `FPS_InputActions`, o input do STP. Abre a janela com os mapas `UI`, `Gameplay` e `Inventory`. **Não mexa neles.**
+2. Na coluna **Action Maps**, clique no **+** e dê o nome `Carro`.
+3. Na coluna **Actions**, crie as 6 ações da tabela. O **+** da coluna cria uma ação nova, e dois cliques no nome renomeiam. Com a ação selecionada, a coluna da direita mostra o **Action Type** e o **Control Type**.
+4. Cada ação já vem com um binding vazio (`<No Binding>`) embaixo dela. Clique nele e escolha em **Path** o caminho da coluna "Botões da tela". O botão **T** ao lado do Path deixa digitar ou colar o caminho.
+5. O teclado é para testar no PC (opcional). Clique no **+** da ação e escolha **Add Binding**. Na `Direcao`, escolha **Add Positive\Negative Binding** e coloque `A` em *Negative* e `D` em *Positive*.
+6. Clique em **Save Asset**, ou deixe o **Auto-Save** marcado.
+
+| Ação | Action Type | Control Type | Botões da tela | Teclado (testar no PC) |
+|---|---|---|---|---|
+| `Direcao` | Value | Axis | `<Gamepad>/leftStick/x` | A e D (Positive\Negative) |
+| `Acelerar` | Value | Axis | `<Gamepad>/rightTrigger` | W |
+| `Frear` | Value | Axis | `<Gamepad>/leftTrigger` | S |
+| `FreioDeMao` | Button | (não tem) | `<Gamepad>/buttonSouth` | Espaço |
+| `Sair` | Button | (não tem) | `<Gamepad>/buttonNorth` | F |
+| `Desvirar` | Button | (não tem) | `<Gamepad>/buttonWest` | R |
+
+- **Frear:** segurando com o carro quase parado, o SCC engata a ré.
+- **Os caminhos:** os botões na tela do Input System funcionam como um controle (gamepad) virtual. Cada botão do Canvas do carro "aperta" um desses caminhos, e a ação do `Carro` com esse caminho responde.
+- **Caminhos iguais aos do `Gameplay`:** não tem problema se o `Gameplay` do STP usa os mesmos caminhos. Enquanto o jogador dirige, o `Gameplay` fica desligado; a pé, o `MotoristaSTP` não lê o mapa `Carro`.
+
+## 3. O Player (prefab `STP_Player`)
 
 O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefab**, pela janela Project, e não no clone: o que muda no clone durante o Play some quando você aperta Stop.
 
 1. Abra o prefab `STP_Player` e adicione **MotoristaSTP** no objeto raiz, o mesmo que tem `FPS Player` e `Character Controller`.
-2. Preencha **Controles do carro** com ações do input do STP. Clique no círculo ao lado do campo e escolha a ação na lista, ou abra o arquivo de input do STP na janela Project e arraste a ação. Dois jeitos:
+2. Em **Controles do carro**, cada campo recebe a ação de mesmo nome do mapa `Carro`. Dois jeitos:
+   - clique no **⊙** ao lado do campo e digite `Carro/` na busca (as ações aparecem como `Carro/Direcao`, `Carro/Acelerar`...);
+   - ou, na janela Project, clique na setinha do `FPS_InputActions` e arraste a ação para o campo.
+3. **Mapas Desligados Ao Dirigir** já vem com `Gameplay`. **Não coloque o `UI`** aí: os botões da tela dependem dele.
+4. O resto vem pronto. Na primeira vez que você entra num carro, ele acha e desliga o `CharacterControllerMotor`, a câmera, o `AudioListener` e os scripts de input do STP. O Console mostra a lista: `[MotoristaSTP] N componente(s) desligados ao dirigir: ...`.
 
-   **Jeito 1: sem mexer no input do STP (um analógico faz tudo)**
-
-   | Campo | Ação do STP | No carro |
-   |---|---|---|
-   | Direcao | a de andar (ex.: `Move`) | analógico para os lados = virar |
-   | Acelerar | a mesma de andar | analógico para frente = acelerar |
-   | Frear | a mesma de andar | analógico para trás = frear; segurando parado = ré |
-   | Freio De Mao | a de pular (ex.: `Jump`) | |
-   | Sair | a de interagir (ex.: `Interact`) | o mesmo botão que entrou |
-   | Desvirar | (opcional) qualquer botão que não seja usado no carro | |
-
-   **Jeito 2: pedais separados.** No arquivo de input do STP, crie ações novas (por exemplo, `Acelerar` e `Frear` como *Value / Axis*, com `<Gamepad>/rightTrigger` e `<Gamepad>/leftTrigger`) e arraste-as nos campos. Também dá para usar ações do STP que não servem dentro do carro, como a de atirar ou a de mirar.
-
-   O script aceita nos campos tanto ações de eixo e de botão quanto ações Vector2, como a de andar.
-
-3. O resto vem pronto. Na primeira vez que você entra num carro, ele acha e desliga o `CharacterControllerMotor`, a câmera, o `AudioListener` e os scripts de input do STP. O Console mostra a lista: `[MotoristaSTP] N componente(s) desligados ao dirigir: ...`.
-
-## 3. O Canvas do carro
+## 4. O Canvas do carro
 
 1. Na cena, crie um Canvas novo: `GameObject > UI > Canvas`. Ele precisa ser um objeto próprio, **não** dentro da UI do STP.
    - `Render Mode`: **Screen Space - Overlay**.
    - `Canvas Scaler`: **Scale With Screen Size** (por exemplo, 1920×1080, *Match* 0,5), como no seu HUD a pé.
    - Se quiser, use o seu `SafeAreaMobile` e o `ControleEditavel` nele também.
 2. Adicione **CanvasDoCarro** na raiz desse Canvas. **Deixe o Canvas ativo** no editor: ele se oculta sozinho quando o jogo começa.
-3. Monte os controles com **OnScreenStick** e **OnScreenButton**. O **Control Path** de cada um precisa ser **o mesmo caminho que a ação do STP tem no arquivo de input**. Abra o arquivo de input do STP, clique na ação e veja o binding dela. É o mesmo caminho que você já usa no seu HUD a pé.
-   - Jeito 1: um OnScreenStick com o caminho da ação de andar (ex.: `<Gamepad>/leftStick`) e um OnScreenButton com o caminho da ação de pular.
-   - Jeito 2: um OnScreenButton para cada pedal, com o caminho que você deu às ações novas.
-4. **Sair:** um **UI Button** comum. No `On Click ()`, arraste o Canvas do carro e escolha `CanvasDoCarro > BotaoSair`. Não precisa de binding.
-5. (Opcional) Um texto para o aviso "Diminua a velocidade para sair": ligue o evento `Ao Recusar Saida` do `CanvasDoCarro` nele.
+3. Os botões: para cada um, crie uma Image dentro do Canvas (`GameObject > UI > Image`), adicione o componente da tabela e preencha o **Control Path**. A regra é uma só: o Control Path do botão é o mesmo caminho da ação no mapa `Carro`.
+
+   | Botão | Componente | Control Path |
+   |---|---|---|
+   | Volante (analógico) | On-Screen Stick | `<Gamepad>/leftStick` |
+   | Acelerador | On-Screen Button | `<Gamepad>/rightTrigger` |
+   | Freio / ré | On-Screen Button | `<Gamepad>/leftTrigger` |
+   | Freio de mão | On-Screen Button | `<Gamepad>/buttonSouth` |
+   | Sair | On-Screen Button | `<Gamepad>/buttonNorth` |
+   | Desvirar (opcional) | On-Screen Button | `<Gamepad>/buttonWest` |
+
+   O volante usa só o lado do analógico (esquerda/direita), porque o binding da `Direcao` é o `x` dele.
+4. **Setas ← → em vez do volante (opcional):**
+   - No Canvas, use dois On-Screen Button, um com `<Gamepad>/dpad/left` e outro com `<Gamepad>/dpad/right`.
+   - No input, na ação `Direcao`, adicione um **Add Positive\Negative Binding** com *Negative* `<Gamepad>/dpad/left` e *Positive* `<Gamepad>/dpad/right`.
+5. **Sair** também pode ser um UI Button comum, sem binding. No `On Click ()`, arraste o Canvas do carro e escolha `CanvasDoCarro > BotaoSair`.
+6. (Opcional) Um texto para o aviso "Diminua a velocidade para sair": ligue o evento `Ao Recusar Saida` do `CanvasDoCarro` nele.
 
 **Qual canvas some.** Por padrão, o `CanvasDoCarro` oculta tudo que estiver dentro do objeto `STP_UI_Player` (a UI que o STP cria ao dar Play). Se o seu HUD a pé estiver num canvas separado, arraste-o em `Outros Canvas Para Ocultar`. Se o nome da UI do STP for outro, troque em `Nomes Da UI Do Player`.
 
@@ -72,7 +105,7 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
 - o EventSystem, se estiver dentro da UI do STP, continua funcionando para o canvas do carro;
 - o analógico de andar é solto, caso o jogador ainda esteja com o dedo nele na hora de entrar.
 
-## 4. Cena
+## 5. Cena
 
 - `Tools > BCG > SCC > Add SCC Camera To Scene`. Se ela não tiver AudioListener, o `MotoristaSTP` coloca um.
 - (Opcional) `Tools > BCG > SCC > Add SCC Canvas To Scene` para o velocímetro do SCC. Ele só aparece enquanto você dirige.
@@ -81,13 +114,25 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
 
 ## Testar no editor
 
-Olhe para a porta e use a tecla de interagir do STP para entrar. Dirija com as teclas que as ações escolhidas já têm (no Jeito 1, as mesmas de andar) e saia com a tecla de interagir. Os botões do Canvas do carro também funcionam com o mouse.
+Olhe para a porta e use a tecla de interagir do STP para entrar.
+
+- **Dirigir:** W, A, S e D.
+- **Freio de mão:** Espaço.
+- **Sair:** F.
+- **Desvirar:** R.
+
+Os botões do Canvas do carro também funcionam clicando com o mouse.
 
 ## O que conferir
 
-- **O carro não anda:** confira se o Control Path do botão na tela é o mesmo do binding da ação escolhida no `MotoristaSTP`.
+- **O carro não anda:**
+  - confira se os campos de **Controles do carro** do `MotoristaSTP` têm as ações do mapa `Carro`;
+  - confira se o Control Path de cada botão da tela é igual ao caminho da ação no `Carro`.
+- **Aviso `Não achei o mapa "Gameplay"`:** o mapa do personagem a pé tem outro nome no seu input. Troque o nome em `Mapas Desligados Ao Dirigir`.
+- **Aviso `"Gameplay/..." é do mapa Gameplay`:** um campo do `MotoristaSTP` está com uma ação do personagem. Troque pela ação do `Carro`.
+- **Um binding sumiu da lista na janela do input:** no topo da janela, escolha **All Control Schemes**.
 - **Algo da UI do STP continua aparecendo no carro:** esse canvas está fora do `STP_UI_Player`. Arraste-o em `Outros Canvas Para Ocultar`.
-- **Um botão do carro faz o personagem fazer algo do STP:** arraste o script de input do STP que reagiu para `Componentes Desligados Ao Dirigir`, no `MotoristaSTP`.
+- **Um botão do carro faz o personagem fazer algo do STP:** a ação do STP que reagiu está num mapa que não é desligado. Coloque o nome desse mapa em `Mapas Desligados Ao Dirigir` (nunca o `UI`), ou arraste o script do STP que reagiu para `Componentes Desligados Ao Dirigir`.
 - **Morte dentro do carro:** chame `MotoristaSTP.SairDoVeiculoForcado()` no evento de morte do STP, para o respawn não acontecer com o jogador preso no carro.
 - **Ao sair**, a câmera do STP pode voltar olhando para onde você olhava antes de entrar.
 - **Lado do carro:** conferido com o código do SCC que você mandou (`SCC_InputProcessor`, `SCC_Inputs`, `SCC_InputManager`, `SCC_Drivetrain`, `SCC_Camera`). Só o campo `car` do `SCC_Dashboard` não foi conferido. Se der erro de compilação nele, o erro aparece no `AdaptadorSCC.cs`.
