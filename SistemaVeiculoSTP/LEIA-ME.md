@@ -46,12 +46,12 @@ Todos os carros usam o mesmo mapa `Carro` e o mesmo Canvas do carro: em cada car
 2. Na coluna **Action Maps**, clique no **+** e dê o nome `Carro`.
 3. Na coluna **Actions**, crie as 6 ações da tabela. O **+** da coluna cria uma ação nova, e dois cliques no nome renomeiam. Com a ação selecionada, a coluna da direita mostra o **Action Type** e o **Control Type**.
 4. Cada ação já vem com um binding vazio (`<No Binding>`) embaixo dela. Clique nele e escolha em **Path** o caminho da coluna "Botões da tela". O botão **T** ao lado do Path deixa digitar ou colar o caminho.
-5. O teclado é para testar no PC (opcional). Clique no **+** da ação e escolha **Add Binding**. Na `Direcao`, escolha **Add Positive\Negative Binding** e coloque `A` em *Negative* e `D` em *Positive*.
+5. O teclado é para testar no PC (opcional). Clique no **+** da ação e escolha **Add Binding**. Na `Direcao`, escolha **Add Positive/Negative Binding** e coloque `A` em *Negative* e `D` em *Positive*.
 6. Clique em **Save Asset**, ou deixe o **Auto-Save** marcado.
 
 | Ação | Action Type | Control Type | Botões da tela | Teclado (testar no PC) |
 |---|---|---|---|---|
-| `Direcao` | Value | Axis | `<Gamepad>/leftStick/x` | A e D (Positive\Negative) |
+| `Direcao` | Value | Axis | `<Gamepad>/leftStick/x` | A e D (Positive/Negative) |
 | `Acelerar` | Value | Axis | `<Gamepad>/rightTrigger` | W |
 | `Frear` | Value | Axis | `<Gamepad>/leftTrigger` | S |
 | `FreioDeMao` | Button | (não tem) | `<Gamepad>/buttonSouth` | Espaço |
@@ -94,7 +94,7 @@ O STP cria o Player quando o jogo começa (`STP_Player(Clone)`). Mexa no **prefa
    O volante usa só o lado do analógico (esquerda/direita), porque o binding da `Direcao` é o `x` dele.
 4. **Setas ← → em vez do volante (opcional):**
    - No Canvas, use dois On-Screen Button, um com `<Gamepad>/dpad/left` e outro com `<Gamepad>/dpad/right`.
-   - No input, na ação `Direcao`, adicione um **Add Positive\Negative Binding** com *Negative* `<Gamepad>/dpad/left` e *Positive* `<Gamepad>/dpad/right`.
+   - No input, na ação `Direcao`, adicione um **Add Positive/Negative Binding** com *Negative* `<Gamepad>/dpad/left` e *Positive* `<Gamepad>/dpad/right`.
 5. **Sair** também pode ser um UI Button comum, sem binding. No `On Click ()`, arraste o Canvas do carro e escolha `CanvasDoCarro > BotaoSair`.
 6. (Opcional) Um texto para o aviso "Diminua a velocidade para sair": ligue o evento `Ao Recusar Saida` do `CanvasDoCarro` nele.
 
